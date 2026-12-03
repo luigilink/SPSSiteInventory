@@ -711,6 +711,15 @@ PermissionLevels = @{
 }
 ```
 
+The levels cannot be recognized without their name. SharePoint allocates the Id of a
+provisioned level when it activates the feature that provisions it, so the Id differs between
+farms and site collections, and an Id that one farm gives to a provisioned level can belong to a
+custom one on another. The base permissions and the description do not tell them apart either:
+a user can copy a provisioned level, the masks differ between versions, and the description is
+localized too. Matching on any of these would hide custom levels, so the scan keeps comparing
+names and `BuiltInNames` stays the way to cover another language. A level whose type or name
+cannot be read is not hidden: the site collection is reported as incomplete with a warning.
+
 Moderate and Records Center Web Service Submitters are not in this list: that farm did not have them,
 so their French names are not known here. Check the list against `CustomPermissionLevelExamples` on
 your own farm, add the name of any level that SharePoint provisioned and that is still reported, and
