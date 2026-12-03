@@ -199,6 +199,11 @@
         semicolon, or is empty. A scan that cannot read still marks the collection partial, and
         one that reached its cap in a library and failed in another is both.
 
+        A collector that the operator skipped (Collectors.Exclude of the settings, see ExcludedCollector) does
+        not run: its signal is not collected, which is not the same as 0. The signal and its examples are $null
+        and NotCollectedSignals names the signals, as the names of their columns separated by a semicolon, or is
+        empty. A skipped collector does not make the collection partial.
+
         ContentTypes contains web definitions and list bindings, including standard
         types. ContentTypeCount counts distinct web-definition IDs in the collection;
         ListContentTypeBindingCount counts list bindings, not distinct designs or items.
@@ -257,6 +262,12 @@
         which package, and which farm solution, ships the assembly of the receivers, or that none
         does. Leave it out when no package was inspected: the rows then say NotChecked.
 
+        .PARAMETER ExcludedCollector
+        Optional names of the signals whose collection is skipped, as Collectors.Exclude of the settings gives
+        them: FileVersionCount, CheckedOutFileCount, HtmlFileCount, LargeExcelFileCount, SiteNotebookCount, and
+        AudienceTargetedListCount or AudienceTargetedItemCount (one scan gives both counts). A name that
+        cannot be skipped, such as Workflow2010Count or InfoPathFormCount, is rejected. See Get-SPSCollectorOption.
+
         .PARAMETER ScanHtmlFile
         Counts .htm and .html files in document libraries. Set it for sites of a web
         application whose browser file handling is Permissive.
@@ -302,9 +313,22 @@
         $SolutionAssemblyIndex = $null,
 
         [Parameter()]
+        [System.String[]]
+        $ExcludedCollector = @(),
+
+        [Parameter()]
         [System.Management.Automation.SwitchParameter]
         $ScanHtmlFile
     )
+
+    # Fail before the site collection is read when a name cannot be skipped.
+    $notCollectedName = @((Get-SPSCollectorOption -Settings @{ Exclude = $ExcludedCollector }).NotCollected)
+    $skipFileVersion = $notCollectedName -contains 'FileVersionCount'
+    $skipCheckedOutFile = $notCollectedName -contains 'CheckedOutFileCount'
+    $skipHtmlFile = $notCollectedName -contains 'HtmlFileCount'
+    $skipLargeExcelFile = $notCollectedName -contains 'LargeExcelFileCount'
+    $skipAudienceTargeting = $notCollectedName -contains 'AudienceTargetedItemCount'
+    $skipSiteNotebook = $notCollectedName -contains 'SiteNotebookCount'
 
     $signals = @{
         Workflow2010Count        = 0
@@ -384,6 +408,7 @@
         UsesFullTrustCode        = $false
         CustomizationInventoryComplete = $true
         LowerBoundSignals        = ''
+        NotCollectedSignals      = ''
         ContentTypeCount         = 0
         ListContentTypeBindingCount = 0
         ContentTypeInventoryComplete = $true
@@ -1107,7 +1132,7 @@
                             ($null -ne $list.PSObject.Properties['BaseType'] -and [string]$list.BaseType -eq 'DocumentLibrary')
                         $libraryCheckedOutKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
                         try {
-                            if ($null -ne $list.PSObject.Properties['CheckedOutFiles'] -and $null -ne $list.CheckedOutFiles) {
+                            if (-not $skipCheckedOutFile -and $null -ne $list.PSObject.Properties['CheckedOutFiles'] -and $null -ne $list.CheckedOutFiles) {
                                 foreach ($checkedOutFile in @($list.CheckedOutFiles)) {
                                     $fileKey = & $getFileIdentity $checkedOutFile $null
                                     if (-not [string]::IsNullOrWhiteSpace($fileKey)) {
@@ -1116,7 +1141,7 @@
                                 }
                             }
 
-                            if ($isDocumentLibrary -and $null -ne $list.PSObject.Methods['GetItems']) {
+                            if (-not $skipCheckedOutFile -and $isDocumentLibrary -and $null -ne $list.PSObject.Methods['GetItems']) {
                                 $checkoutQuery = & $newPagedQuery -RowLimit 200 -QueryText '<Where><IsNotNull><FieldRef Name="CheckoutUser" /></IsNotNull></Where>'
                                 $checkoutPosition = $null
                                 do {
@@ -1132,7 +1157,7 @@
                                     $checkoutPosition = & $getBatchPosition $checkoutBatch
                                 } while ($null -ne $checkoutPosition)
                             }
-                            elseif ($isDocumentLibrary -and $null -ne $list.PSObject.Properties['Items'] -and $null -ne $list.Items) {
+                            elseif (-not $skipCheckedOutFile -and $isDocumentLibrary -and $null -ne $list.PSObject.Properties['Items'] -and $null -ne $list.Items) {
                                 foreach ($checkedOutItem in @($list.Items)) {
                                     $itemFile = if ($null -ne $checkedOutItem.PSObject.Properties['File']) { $checkedOutItem.File } else { $null }
                                     if ($null -eq $itemFile) { continue }
@@ -1177,7 +1202,7 @@
                         }
 
                         try {
-                            if ($isDocumentLibrary) {
+                            if ($isDocumentLibrary -and -not $skipFileVersion) {
                                 $scanCount = 0
                                 $hasUnscannedItems = $false
                                 if ($null -ne $list.PSObject.Methods['GetItems']) {
@@ -1433,7 +1458,7 @@
                             Write-Warning -Message "Could not read the external data source of list '$listTitle' in web '$($web.Url)': $($_.Exception.Message)"
                         }
 
-                        if ($ScanHtmlFile -and $isDocumentLibrary -and [string]$list.RootFolder.ServerRelativeUrl -notmatch '/_catalogs/') {
+                        if ($ScanHtmlFile -and -not $skipHtmlFile -and $isDocumentLibrary -and [string]$list.RootFolder.ServerRelativeUrl -notmatch '/_catalogs/') {
                             try {
                                 $htmlQuery = & $newPagedQuery -RowLimit 200 -QueryText '<Where><Or><Eq><FieldRef Name="File_x0020_Type" /><Value Type="Text">htm</Value></Eq><Eq><FieldRef Name="File_x0020_Type" /><Value Type="Text">html</Value></Eq></Or></Where>'
                                 & $setQueryProperty $htmlQuery 'ViewFields' '<FieldRef Name="FileRef" />'
@@ -1477,7 +1502,7 @@
                             }
                         }
 
-                        if ($isDocumentLibrary -and $null -ne $list.PSObject.Methods['GetItems'] -and [string]$list.RootFolder.ServerRelativeUrl -notmatch '/_catalogs/') {
+                        if (-not $skipLargeExcelFile -and $isDocumentLibrary -and $null -ne $list.PSObject.Methods['GetItems'] -and [string]$list.RootFolder.ServerRelativeUrl -notmatch '/_catalogs/') {
                             try {
                                 # The workbooks only: the size of each is read from its file, so the query stays light.
                                 $excelQuery = & $newPagedQuery -RowLimit 200 -QueryText '<Where><Eq><FieldRef Name="File_x0020_Type" /><Value Type="Text">xlsx</Value></Eq></Where>'
@@ -1531,7 +1556,7 @@
 
                         # Audience targeting: the Target Audiences column says which audiences an item is shown to. That data does not
                         # migrate, so the item is shown to everybody afterwards. Hidden lists and the system catalogs are left out.
-                        if (-not $isHiddenList -and $null -ne $list.PSObject.Methods['GetItems'] -and [string]$list.RootFolder.ServerRelativeUrl -notmatch '/_catalogs/') {
+                        if (-not $skipAudienceTargeting -and -not $isHiddenList -and $null -ne $list.PSObject.Methods['GetItems'] -and [string]$list.RootFolder.ServerRelativeUrl -notmatch '/_catalogs/') {
                             # What the scan finds is counted even when a later read fails: the counts are then lower bounds, and the site collection is partial.
                             $audienceListUrl = [string]$list.RootFolder.ServerRelativeUrl
                             $targetedItemCount = 0
@@ -1615,7 +1640,7 @@
                         # Site notebook: the Site Notebook feature creates a OneNote notebook, a folder named after the site, in the Site
                         # Assets library. Its name changes with the migration, so the links to it break. A notebook is a folder that SharePoint
                         # marks with the HTML file type OneNote.Notebook; the folders are listed and the mark is tested here.
-                        if ($isDocumentLibrary -and $null -ne $list.PSObject.Methods['GetItems'] -and [string]$list.RootFolder.ServerRelativeUrl -match '(?i)/SiteAssets$') {
+                        if (-not $skipSiteNotebook -and $isDocumentLibrary -and $null -ne $list.PSObject.Methods['GetItems'] -and [string]$list.RootFolder.ServerRelativeUrl -match '(?i)/SiteAssets$') {
                             try {
                                 $notebookQuery = & $newPagedQuery -RowLimit 200 -QueryText '<Where><Eq><FieldRef Name="FSObjType" /><Value Type="Integer">1</Value></Eq></Where>'
                                 & $setQueryProperty $notebookQuery 'QueryThrottleMode' 'Override'
@@ -1937,6 +1962,11 @@
         'AudienceTargetedListCount', 'AudienceTargetedItemCount', 'SiteNotebookCount' |
             Where-Object { $lowerBoundSignal.Contains($_) }
     ) -join '; '
+    # A collector that was skipped did not look: its signals are empty and named, they are not at 0.
+    if ($notCollectedName.Count -gt 0) {
+        $collectorOption = Get-SPSCollectorOption -Settings @{ Exclude = $ExcludedCollector }
+        Add-SPSNotCollectedSignal -Signals $signals -Name $collectorOption.NotCollected -Column $collectorOption.Column
+    }
     $modernBlockers = Get-SPSModernBlocker -Signals $signals
     $signals.ModernBlockerCount = $modernBlockers.Count
     $signals.ModernBlockers = $modernBlockers.Summary

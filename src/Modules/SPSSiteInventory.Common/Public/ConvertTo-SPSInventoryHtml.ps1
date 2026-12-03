@@ -842,6 +842,26 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
         ) -join ', '
         [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) reached the cap of a scan, so some counts are lower bounds there (shown as &quot;at least&quot; in the detail of the site collection): {1}. A cap alone does not make a site collection partial or change its category and wave; raise the caps of LargeContentThresholds to read more.</div>' -f $lowerBoundSiteCount, (ConvertTo-SPSHtmlText -Value $lowerBoundText)))
     }
+    # A collector that the operator skipped (Collectors.Exclude) leaves a signal that was not collected: it is not a 0.
+    $notCollectedSiteCount = 0
+    $notCollectedTotal = @{}
+    foreach ($notCollectedSite in $siteRecords) {
+        $notCollectedName = @(Get-SPSNotCollectedSignalName -Value $notCollectedSite.NotCollectedSignals)
+        if ($notCollectedName.Count -gt 0) {
+            $notCollectedSiteCount++
+            foreach ($name in $notCollectedName) {
+                $notCollectedTotal[$name] = 1 + [int]$notCollectedTotal[$name]
+            }
+        }
+    }
+    if ($notCollectedSiteCount -gt 0) {
+        $notCollectedText = @(
+            $notCollectedTotal.Keys |
+                Sort-Object -Property @{ Expression = { $notCollectedTotal[$_] }; Descending = $true }, @{ Expression = { $_ } } |
+                ForEach-Object { '{0} ({1})' -f $_, $notCollectedTotal[$_] }
+        ) -join ', '
+        [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) did not collect some signals (shown as &quot;Not collected&quot; in the detail of the site collection and empty in the CSV and JSON files): {1}. A signal that was not collected is not a 0: nobody looked, so the site collections that have it are not counted in the risk indicators and the score does not include it. Remove the signal from Collectors.Exclude in the settings to collect it.</div>' -f $notCollectedSiteCount, (ConvertTo-SPSHtmlText -Value $notCollectedText)))
+    }
     $excludedParts = @()
     if ($ExcludedPersonalSiteCount -gt 0) {
         $excludedParts += '<strong>{0}</strong> personal site(s)' -f $ExcludedPersonalSiteCount

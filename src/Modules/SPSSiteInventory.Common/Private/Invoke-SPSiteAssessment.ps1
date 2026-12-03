@@ -51,12 +51,17 @@
 
         [Parameter()]
         [System.Collections.IDictionary]
-        $SolutionAssemblyIndex = $null
+        $SolutionAssemblyIndex = $null,
+
+        [Parameter()]
+        [System.String[]]
+        $ExcludedCollector = @()
     )
 
     # Fail before any site is read when the alert settings or the target mode are invalid.
     $null = Get-SPSSharePointAlertOption -Settings $SharePointAlertSettings
     $null = Get-SPSTargetProfile -TargetMode $TargetMode
+    $null = Get-SPSCollectorOption -Settings @{ Exclude = $ExcludedCollector }
 
     $contentTypes = [System.Collections.Generic.List[object]]::new()
     $managedMetadataLists = [System.Collections.Generic.List[object]]::new()
@@ -108,7 +113,7 @@
                 $customizationWarnings = @()
                 # HTML files only matter where browser file handling is Permissive; SharePoint Online enforces Strict.
                 $scanHtmlFile = [string]$item.BrowserFileHandling -eq 'Permissive'
-                $signals = Get-SPSSiteCustomization -Site $site -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -SolutionAssemblyIndex $SolutionAssemblyIndex -ScanHtmlFile:$scanHtmlFile -WarningVariable customizationWarnings
+                $signals = Get-SPSSiteCustomization -Site $site -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -SolutionAssemblyIndex $SolutionAssemblyIndex -ExcludedCollector $ExcludedCollector -ScanHtmlFile:$scanHtmlFile -WarningVariable customizationWarnings
                 foreach ($warning in $customizationWarnings) {
                     $siteWarnings.Add([string]$warning)
                 }
@@ -200,6 +205,7 @@
                     AssessmentStatus = $assessmentStatus
                     AssessmentWarnings = $groupedWarnings -join '; '
                     LowerBoundSignals = $signals['LowerBoundSignals']
+                    NotCollectedSignals = $signals['NotCollectedSignals']
                     Workflow2010Count = $signals['Workflow2010Count']
                     Workflow2010RunningInstanceCount = $signals['Workflow2010RunningInstanceCount']
                     Workflow2010Examples = $signals['Workflow2010Examples']
@@ -321,6 +327,7 @@
                     AssessmentStatus = 'Failed'
                     AssessmentWarnings = $groupedWarnings -join '; '
                     LowerBoundSignals = ''
+                    NotCollectedSignals = ''
                     Workflow2010Count = $null
                     Workflow2010RunningInstanceCount = $null
                     Workflow2010Examples = $null
