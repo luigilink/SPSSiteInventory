@@ -60,8 +60,8 @@ Describe 'Invoke-SPSSiteInventory.ps1 and the event receivers' {
 
         $call | Should -HaveCount 1
         $call[0].Extent.Text | Should -Match '-SolutionAssemblyIndex \$solutionAssemblyIndex -TargetMode \$TargetMode$'
-        $script:Text | Should -Match 'param \(\$Inventory, \$CustomFeatureId, \$FullTrustFeatureId, \$Scoring, \$LargeContentThresholds, \$PermissionLevels, \$SharePointAlertSettings, \$TargetMode, \$SolutionPackage\)'
-        $script:Text | Should -Match '\} \$inventory \$customFeatureId \$fullTrustFeatureId \$settings\.Scoring \$largeContentThresholds \$permissionLevels \$sharePointAlertSettings \$targetMode \$solutionPackages\r?\n'
+        $script:Text | Should -Match 'param \(\$Inventory, \$CustomFeatureId, \$FullTrustFeatureId, \$Scoring, \$LargeContentThresholds, \$PermissionLevels, \$SharePointAlertSettings, \$TargetMode, \$SolutionPackage, \$ExcludedCollector\)'
+        $script:Text | Should -Match '\} \$inventory \$customFeatureId \$fullTrustFeatureId \$settings\.Scoring \$largeContentThresholds \$permissionLevels \$sharePointAlertSettings \$targetMode \$solutionPackages \$collectorOption\.Exclude\r?\n'
     }
 
     It 'gives the event receiver rows of the assessment to the export, before the splat of the packages' {

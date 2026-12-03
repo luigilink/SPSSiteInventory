@@ -93,6 +93,28 @@
     }
 
     # -------------------------------------------------------------------------------
+    # Collectors (optional)
+    #
+    # On a very large farm (tens of terabytes) a scan can take too long, and some collectors are
+    # slow: FileVersionCount reads the versions of every file, CheckedOutFileCount pages through
+    # every library. Collectors.Exclude lists the signals whose collection is skipped. The names
+    # are validated: FileVersionCount, CheckedOutFileCount, HtmlFileCount, LargeExcelFileCount,
+    # SiteNotebookCount and AudienceTargetedListCount / AudienceTargetedItemCount (one scan gives
+    # both counts) can be skipped; any other name is rejected, and so are Workflow2010Count and
+    # InfoPathFormCount, which are mandatory (they are cheap and they are the core of the assessment).
+    #
+    # A skipped signal is NOT collected, which is not the same as 0: its columns are empty in the
+    # CSV and JSON files, NotCollectedSignals names it, the HTML report says "Not collected", and
+    # the reasons of the score say that it is not counted. A skipped signal that has a weight in
+    # Scoring.Weights, or is in Scoring.BlockingSignals, raises a warning in the log, because it
+    # then adds nothing to the score and cannot block. Leave the section out (the default) to
+    # collect every signal, as in the earlier versions.
+    # -------------------------------------------------------------------------------
+    # Collectors = @{
+    #     Exclude = @('FileVersionCount', 'CheckedOutFileCount')
+    # }
+
+    # -------------------------------------------------------------------------------
     # Site-template parity rules (SMAT P0 scope)
     #
     # SPSSiteInventory maps each root-web template to:

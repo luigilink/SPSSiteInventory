@@ -17,6 +17,7 @@ and adjust it. No client-specific value ships in the repository.
 | `OutputFolder` | string | Optional. Folder where the reports (CSV, JSON and HTML) are written. Empty by default, and when the setting is missing: the reports go to a `Reports` folder next to `Invoke-SPSSiteInventory.ps1`, as the logs go to a `Logs` folder next to it. The folder is created when the run starts, so a folder that cannot be created stops the run before the scan, not when the reports are written. A relative path resolves against the current folder. |
 | `LogRetentionDays` | int | Days of run logs kept under the `Logs` folder. |
 | `LargeContentThresholds` | hashtable | Thresholds for large-content parity signals (large site/list/view, checked-out files, file versions). Optional; defaults apply when omitted. |
+| `Collectors` | hashtable | Optional. `Exclude`: the signals whose collection is skipped to speed up the scan of a very large farm (see [Collectors](#collectors-section)). Nothing is skipped by default. |
 | `TemplateParity` | hashtable | Template compatibility and language rules (supported/unsupported/review mapping, optional language allow-list). Optional; built-in defaults apply when omitted. |
 | `PermissionLevels` | hashtable | Permission-level names SharePoint provisions, used to tell custom permission levels apart (`BuiltInNames`, added to the built-in English names). Optional. |
 | `Scope` | hashtable | Which site collections are scanned (`IncludePersonalSites` and `IncludeSiteMasters`, both default `$false`). Optional. |
@@ -904,6 +905,55 @@ rows, `MaxAlertRowsPerSite`, is not of that kind: the count stays exact and the 
 - `MaxAlertRowsPerSite` — cap for the SharePoint alert rows exported per site
   collection. `SharePointAlertCount` stays exact; when the cap is reached the rows are cut,
   the assessment is marked partial and a warning names the setting.
+
+## Collectors section
+
+```powershell
+Collectors = @{
+    # Signals whose collection is skipped (default: none)
+    Exclude = @('FileVersionCount', 'CheckedOutFileCount')
+}
+```
+
+Every site collection is read by collectors, and some of them are slow on a very large farm
+(one holds about 30 TB): `FileVersionCount` reads the versions of every file, and
+`CheckedOutFileCount` pages through every library. `Collectors.Exclude` names the signals whose
+collection is skipped, so that the scan of a large library is measurably faster. The section is
+optional, and without it every signal is collected, as in the earlier versions: the reports and the
+scores do not change.
+
+The names can be those of the signals below, in any case. Any other name is rejected when the
+settings file is loaded, before any site collection is read, with a message that lists the names
+that can be skipped.
+
+| Name | What the collector does |
+| --- | --- |
+| `FileVersionCount` | Reads the versions of the files of every document library (up to `MaxItemsForVersionScanPerLibrary` per library). |
+| `CheckedOutFileCount` | Pages through every document library to find the checked-out files. |
+| `HtmlFileCount` | Counts the `.htm` and `.html` files (only collected in a web application with Permissive browser file handling). |
+| `LargeExcelFileCount` | Reads the size of the Excel workbooks of every document library. |
+| `AudienceTargetedListCount` or `AudienceTargetedItemCount` | Reads the Target Audiences column of the lists that have it. One scan gives both counts, so either name skips it and both counts are not collected. |
+| `SiteNotebookCount` | Lists the folders of the Site Assets library to find the site notebooks. |
+
+`Workflow2010Count` and `InfoPathFormCount` are mandatory: they are cheap to collect and they are the
+core of the assessment, so the list rejects them, and so it does any signal that is not in the table.
+
+A skipped signal is **not collected**, which is not the same as 0, and the outputs say so, so that a 0
+never means "not looked at" (the same way as `LowerBoundSignals` does for a scan that reached its cap):
+
+- the log lists the skipped collectors, and warns for each skipped signal that has a weight in
+  `Scoring.Weights` or is in `Scoring.BlockingSignals`: it adds nothing to the score and cannot
+  block;
+- in the CSV and JSON files, the count and the examples of the signal are empty (not 0) and
+  `NotCollectedSignals` names the signal (see [Usage](Usage#signals-that-were-not-collected));
+- the HTML report shows the signal as "Not collected" in the detail of the site collection, and its
+  summary box says how many site collections did not collect which signals; those site collections
+  are not counted in the risk indicators of the signal;
+- the reasons of the score say `not collected: <signal> (not scored)` for a skipped signal that has a
+  weight or is blocking, so that the score and the category are not read as if it had been checked.
+
+A skipped collector does not make the assessment `Partial`: the operator chose to skip it. Leave the
+signal out of `Collectors.Exclude` to collect it again.
 
 ## MigrationWaves section
 

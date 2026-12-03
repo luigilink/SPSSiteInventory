@@ -436,6 +436,7 @@
                 WebAppUrl = $record.WebAppUrl
                 AssessmentStatus = $record.AssessmentStatus
                 LowerBoundSignals = $record.LowerBoundSignals
+                NotCollectedSignals = $record.NotCollectedSignals
                 Category = $record.Category
                 BrowserFileHandling = $record.BrowserFileHandling
                 WebAppPolicyCount = $record.WebAppPolicyCount
@@ -456,6 +457,7 @@
                 WebApp = $record.WebApp
                 AssessmentStatus = $record.AssessmentStatus
                 LowerBoundSignals = $record.LowerBoundSignals
+                NotCollectedSignals = $record.NotCollectedSignals
                 IsLargeSite = $record.IsLargeSite
                 LargeListCount = $record.LargeListCount
                 LargeListExamples = $record.LargeListExamples
@@ -477,6 +479,7 @@
                 WebApp = $record.WebApp
                 AssessmentStatus = $record.AssessmentStatus
                 LowerBoundSignals = $record.LowerBoundSignals
+                NotCollectedSignals = $record.NotCollectedSignals
                 Category = $record.Category
                 AudienceTargetedListCount = $record.AudienceTargetedListCount
                 AudienceTargetedItemCount = $record.AudienceTargetedItemCount

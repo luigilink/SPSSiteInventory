@@ -5,6 +5,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A new optional `Collectors` section of the settings, with `Exclude`, a list of the signals whose collection is
+  skipped to speed up the scan of a very large farm (`FileVersionCount`, `CheckedOutFileCount`, `HtmlFileCount`,
+  `LargeExcelFileCount`, `SiteNotebookCount`, and `AudienceTargetedListCount` or `AudienceTargetedItemCount`,
+  which one scan gives together). The names are validated when the settings are loaded: an unknown name is
+  rejected, and so are `Workflow2010Count` and `InfoPathFormCount`, which are mandatory. A skipped signal is
+  not collected, which is not the same as 0: its count and examples are empty in the CSV and JSON files, the new
+  `NotCollectedSignals` column names it (like `LowerBoundSignals` does for a capped scan), the HTML report shows
+  "Not collected" and says how many site collections did not collect it, and the reasons of the score say
+  `not collected: <signal> (not scored)` when it has a weight or is blocking, so that a 0 never means "not looked
+  at". A skipped signal that has a weight or is blocking raises a warning, and the log lists the skipped
+  collectors. A skipped collector does not make the assessment `Partial`. Without the section nothing changes:
+  `NotCollectedSignals` is empty and the outputs are the same as before. (#156)
+
 ## [2.3.1] - 2026-11-23
 
 ### Changed

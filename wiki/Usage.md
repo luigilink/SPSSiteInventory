@@ -102,6 +102,15 @@ report pack, plus a dedicated farm-solution report, to the output folder:
 | `*-profilemappings-*.csv` / `*-profilemappings-*.json` | Profile property mappings of the User Profile service applications, following the SMAT Custom Profile Property Mappings report. One row per mapping, with its connection, property, attribute, direction, length and number of profiles, and whether SharePoint Online fills the property. |
 | `*-sharepointalerts-*.csv` / `*-sharepointalerts-*.json` | SharePoint alerts ("Alert Me" subscriptions) by alert, following the SMAT Alerts report. One row per alert, with where it applies, what triggers it, how often it is sent and who owns it. Not the risk alerts of `*-alerts-*`. They contain the login names of the owners, unless `SharePointAlerts.IncludeUserLogin` is `$false`, so they are not part of the HTML report. |
 
+### Signals that were not collected
+
+A signal that the operator skipped (`Collectors.Exclude`) is not at 0: nobody looked. Its count and its
+examples are empty in the CSV and JSON files, `NotCollectedSignals` names it (in the inventory and in the
+topic files that carry `LowerBoundSignals`), the HTML report shows "Not collected" for it in the detail of the
+site collection and says in its summary box how many site collections did not collect it, and the reasons of
+the score say `not collected: <signal> (not scored)` when it has a weight or is blocking. The assessment is
+not `Partial` because of it. Without `Collectors.Exclude`, `NotCollectedSignals` is empty everywhere.
+
 ### Site collections left out of the inventory
 
 Personal sites and site masters are left out by default (see the `Scope` section of
@@ -185,6 +194,7 @@ CSV/JSON rows describe site collections and any web-application enumeration fail
 | `SiteInventoryComplete` / `SiteInventoryWarnings` | Whether identity, size and root-web metadata were collected; warning text describes missing data |
 | `CustomizationInventoryComplete` | False means one or more customization signals may be missing |
 | `LowerBoundSignals` | The signals, as column names separated by `; `, whose count is a lower bound because a scan reached the cap of its `LargeContentThresholds` setting (`FileVersionCount`, `PublishingPageLayoutCount`, `ScriptWebPartCount`, `HtmlFileCount`, `LargeExcelFileCount`, `AudienceTargetedListCount`, `AudienceTargetedItemCount` and `SiteNotebookCount`), or empty. The site collection is not `Partial` because of it and keeps its category and its wave, a warning says where the scan stopped, and the HTML report shows these counts as "at least". A scan that cannot read still makes the site collection `Partial` |
+| `NotCollectedSignals` | The signals, as column names separated by `; `, that were not collected because the operator skipped their collector (`Collectors.Exclude`, see [Configuration](Configuration#collectors-section)), or empty. The count and the examples of such a signal are empty, not 0 (see [Signals that were not collected](#signals-that-were-not-collected)). |
 | `Workflow2010Count` | Active SharePoint 2010 workflow associations (legacy engine, retired in SPO); historical "previous version" associations are excluded when detectable |
 | `Workflow2013Count` | SharePoint 2013 workflow subscriptions (Workflow Manager) |
 | `Workflow2010RunningInstanceCount` | Active SharePoint 2010 workflow runtime instances where counters are exposed, with those of the previous versions of a workflow, which can still run |
