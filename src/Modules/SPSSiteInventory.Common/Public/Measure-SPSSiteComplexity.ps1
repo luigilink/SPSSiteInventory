@@ -20,6 +20,11 @@
         3. Applies hard override rules: if any signal listed in BlockingSignals is
            truthy, the category is forced to 4 (Blocking), whatever the score.
 
+        A signal that was not collected (the NotCollectedSignals signal names it, for example because the
+        operator skipped its collector) is not at 0: nobody looked. It adds nothing to the score and it cannot
+        block, and when it has a weight or is a blocking signal the reasons say so ("not collected: FileVersionCount
+        (not scored)"), so that the score and the category are not read as if the signal had been checked.
+
         Returns a PSCustomObject with Score, Category (1-4), CategoryName and Reasons
         (the human-readable drivers that pushed the site up).
 
@@ -108,6 +113,13 @@
         }
     }
     if ($isBlocked) { $category = 4 }
+
+    # A signal that was not collected is neither 0 nor blocking: the reasons say that the score does not count it.
+    foreach ($signalName in @(Get-SPSNotCollectedSignalName -Value $Signals['NotCollectedSignals'])) {
+        if ($blockingSignals -contains $signalName -or ($weights.Contains($signalName) -and [double]$weights[$signalName] -ne 0)) {
+            $reasons.Add(('not collected: {0} (not scored)' -f $signalName))
+        }
+    }
 
     return [PSCustomObject]@{
         Score        = [math]::Round($score, 2)

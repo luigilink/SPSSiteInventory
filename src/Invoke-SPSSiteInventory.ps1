@@ -120,6 +120,23 @@ try {
         Add-SPSInventoryEvent -Message ("Scoring caps: {0}. A capped signal adds no more than that to the score of a site collection." -f $scoringCapText) -Level Information
     }
 
+    $collectorSettings = if ($settings.ContainsKey('Collectors')) {
+        $settings.Collectors
+    }
+    else {
+        @{}
+    }
+    $collectorOption = & $commonModule {
+        param ($CollectorSettings, $Scoring)
+        Get-SPSCollectorOption -Settings $CollectorSettings -Scoring $Scoring
+    } $collectorSettings $settings.Scoring
+    if ($collectorOption.NotCollected.Count -gt 0) {
+        Add-SPSInventoryEvent -Message ("Skipped collectors (Collectors.Exclude): {0}. These signals are not collected: the reports show them as not collected, which is not the same as 0." -f ($collectorOption.NotCollected -join ', ')) -Level Information
+        foreach ($skippedSignal in $collectorOption.ScoredNotCollected) {
+            Add-SPSInventoryEvent -Message ("{0} is skipped by Collectors.Exclude, but it has a weight in Scoring.Weights or is in Scoring.BlockingSignals. It is not collected, so it adds nothing to the score and cannot block: the score of a site collection does not count it." -f $skippedSignal) -Level Warning
+        }
+    }
+
     # The folder is created now, so that one that cannot be created stops the run before the scan and not when the reports are written.
     $outputFolder = & $commonModule {
         param ($Folder, $Root)
@@ -295,14 +312,14 @@ try {
         @{}
     }
     $assessment = & $commonModule {
-        param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $Scoring, $LargeContentThresholds, $PermissionLevels, $SharePointAlertSettings, $TargetMode, $SolutionPackage)
+        param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $Scoring, $LargeContentThresholds, $PermissionLevels, $SharePointAlertSettings, $TargetMode, $SolutionPackage, $ExcludedCollector)
         # With inspected packages, each custom event receiver is matched to the solution that ships its assembly; without, the rows say that it was not checked.
         $solutionAssemblyIndex = $null
         if (@($SolutionPackage).Count -gt 0) {
             $solutionAssemblyIndex = Get-SPSSolutionAssemblyIndex -SolutionPackages $SolutionPackage
         }
-        Invoke-SPSiteAssessment -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -Scoring $Scoring -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -SolutionAssemblyIndex $solutionAssemblyIndex -TargetMode $TargetMode
-    } $inventory $customFeatureId $fullTrustFeatureId $settings.Scoring $largeContentThresholds $permissionLevels $sharePointAlertSettings $targetMode $solutionPackages
+        Invoke-SPSiteAssessment -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -Scoring $Scoring -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -ExcludedCollector $ExcludedCollector -SolutionAssemblyIndex $solutionAssemblyIndex -TargetMode $TargetMode
+    } $inventory $customFeatureId $fullTrustFeatureId $settings.Scoring $largeContentThresholds $permissionLevels $sharePointAlertSettings $targetMode $solutionPackages $collectorOption.Exclude
     & $endPhase 'Collecting the customization signals' ('{0} site collection(s)' -f @($assessment.SiteDuration).Count)
     $scored = @($assessment.Inventory)
     $contentTypes = @($assessment.ContentTypes)
