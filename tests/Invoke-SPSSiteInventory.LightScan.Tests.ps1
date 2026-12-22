@@ -56,6 +56,18 @@ Describe 'Invoke-SPSSiteInventory.ps1 and the light profile' {
         (Get-EnclosingCondition -Node $event[0]) | Should -Be '$lightScanOption.Enabled'
     }
 
+    It 'writes the threshold as it is set, so that a small one is not rounded to 0' {
+        $assignment = $script:Ast.Find({ param ($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$lightScanSize' }, $true)
+        $assignment | Should -Not -BeNullOrEmpty
+        $format = [scriptblock]::Create($assignment.Right.Extent.Text)
+
+        foreach ($case in @(@{ Size = 0.0005; Text = '0.0005' }, @{ Size = 0.75; Text = '0.75' }, @{ Size = 500; Text = '500' })) {
+            $lightScanOption = [PSCustomObject]@{ AboveSizeGB = [System.Double]$case.Size }
+
+            (& $format) | Should -Be $case.Text
+        }
+    }
+
     It 'warns for a signal that the light profile skips, that has a weight or blocks, and that Collectors.Exclude does not skip already' {
         $event = @($script:Commands | Where-Object { $_.GetCommandName() -eq 'Add-SPSInventoryEvent' -and $_.Extent.Text -match 'is skipped by LightScan\.Exclude' })
 

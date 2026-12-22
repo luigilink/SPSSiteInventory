@@ -10,6 +10,9 @@
         collections (the web application rows, InventoryScope WebApplication) are not counted. A size that is not
         known counts as 0 GB in the totals, and is not light (see Test-SPSLightScanSite).
 
+        The sizes and the share (LightSharePercent, from 0 to 100) are not rounded: the log rounds them for
+        display, and a share worked out from rounded sizes is wrong when the sizes are small.
+
         Private because it is an implementation detail of the log of the orchestrator.
 
         .PARAMETER Inventory
@@ -68,10 +71,16 @@
         }
     }
 
+    $lightSharePercent = 0.0
+    if ($totalGb -gt 0) {
+        $lightSharePercent = ($lightGb / $totalGb) * 100
+    }
+
     [PSCustomObject]@{
         SiteCount = $siteCount
         LightSiteCount = $lightSiteCount
-        TotalGB = [System.Math]::Round($totalGb, 2)
-        LightGB = [System.Math]::Round($lightGb, 2)
+        TotalGB = $totalGb
+        LightGB = $lightGb
+        LightSharePercent = $lightSharePercent
     }
 }

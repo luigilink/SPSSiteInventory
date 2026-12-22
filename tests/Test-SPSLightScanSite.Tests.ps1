@@ -127,11 +127,44 @@ Describe 'Get-SPSLightScanSummary' {
         $summary.TotalGB | Should -Be 3
     }
 
-    It 'rounds the sizes to two decimals' {
+    It 'does not round the sizes: the log rounds them for display' {
         $summary = Get-Summary -Inventory @([PSCustomObject]@{ SizeGB = 1.234 }, [PSCustomObject]@{ SizeGB = 1.234 }) -Option (& $script:Module { Get-SPSLightScanOption -Settings @{ AboveSizeGB = 1; Exclude = @('FileVersionCount') } })
 
-        $summary.LightGB | Should -Be 2.47
-        $summary.TotalGB | Should -Be 2.47
+        $summary.LightGB | Should -Be 2.468
+        $summary.TotalGB | Should -Be 2.468
+    }
+
+    It 'gives the share of the content that the light site collections hold from the sizes as they are, so that small sizes are not rounded together' {
+        $inventory = @(
+            [PSCustomObject]@{ InventoryScope = 'SiteCollection'; SizeGB = 0.0051 }
+            [PSCustomObject]@{ InventoryScope = 'SiteCollection'; SizeGB = 0.0048 }
+        )
+        $option = & $script:Module { Get-SPSLightScanOption -Settings @{ AboveSizeGB = 0.005; Exclude = @('FileVersionCount') } }
+
+        $summary = Get-Summary -Inventory $inventory -Option $option
+
+        $summary.LightSiteCount | Should -Be 1
+        $summary.LightGB | Should -Be 0.0051
+        [Math]::Abs($summary.TotalGB - 0.0099) | Should -BeLessThan 0.000000001
+        [Math]::Round($summary.LightSharePercent, 4) | Should -Be 51.5152
+    }
+
+    It 'gives the share as a percentage of the inventory, and 0 when the inventory holds nothing or no site collection is light' {
+        $inventory = @(
+            [PSCustomObject]@{ InventoryScope = 'SiteCollection'; SizeGB = 400 }
+            [PSCustomObject]@{ InventoryScope = 'SiteCollection'; SizeGB = 10 }
+            [PSCustomObject]@{ InventoryScope = 'SiteCollection'; SizeGB = 50.5 }
+        )
+
+        $some = Get-Summary -Inventory $inventory -Option $script:Fifty
+        $off = Get-Summary -Inventory $inventory -Option $script:Off
+        $empty = Get-Summary -Inventory @() -Option $script:Fifty
+        $zero = Get-Summary -Inventory @([PSCustomObject]@{ SizeGB = 0 }) -Option $script:Fifty
+
+        [Math]::Round($some.LightSharePercent, 4) | Should -Be 97.8284
+        $off.LightSharePercent | Should -Be 0
+        $empty.LightSharePercent | Should -Be 0
+        $zero.LightSharePercent | Should -Be 0
     }
 
     It 'finds no light site collection when the light scan is off, and nothing in an empty inventory' {

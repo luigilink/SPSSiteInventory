@@ -150,7 +150,8 @@ try {
         Get-SPSLightScanOption -Settings $LightScanSettings -Scoring $Scoring
     } $lightScanSettings $settings.Scoring
     if ($lightScanOption.Enabled) {
-        $lightScanSize = $lightScanOption.AboveSizeGB.ToString('0.##', [System.Globalization.CultureInfo]::InvariantCulture)
+        # The threshold is written as it is set: a small one, such as 0.0005, must not be rounded to 0.
+        $lightScanSize = $lightScanOption.AboveSizeGB.ToString('G', [System.Globalization.CultureInfo]::InvariantCulture)
         Add-SPSInventoryEvent -Message ("Light profile (LightScan): the site collections of at least {0} GB are read without these collectors: {1}. These signals are not collected there: the reports show them as not collected, which is not the same as 0." -f $lightScanSize, ($lightScanOption.Exclude -join ', ')) -Level Information
         # A signal that Collectors.Exclude skips everywhere has been said already.
         foreach ($skippedSignal in @($lightScanOption.ScoredNotCollected | Where-Object { $collectorOption.NotCollected -notcontains $_ })) {
@@ -348,8 +349,7 @@ try {
             param ($Inventory, $Option)
             Get-SPSLightScanSummary -Inventory $Inventory -Option $Option
         } @($inventory) $lightScanOption
-        $lightScanShare = if ($lightScanSummary.TotalGB -gt 0) { [System.Math]::Round(($lightScanSummary.LightGB / $lightScanSummary.TotalGB) * 100, 1) } else { 0 }
-        Add-SPSInventoryEvent -Message ("Light profile: {0} of {1} site collection(s) reach the size of LightScan.AboveSizeGB and are read without its collectors. They hold {2} GB of the {3} GB of the inventory ({4}%)." -f $lightScanSummary.LightSiteCount, $lightScanSummary.SiteCount, $lightScanSummary.LightGB.ToString('0.##', [System.Globalization.CultureInfo]::InvariantCulture), $lightScanSummary.TotalGB.ToString('0.##', [System.Globalization.CultureInfo]::InvariantCulture), ([System.Double]$lightScanShare).ToString('0.#', [System.Globalization.CultureInfo]::InvariantCulture)) -Level Information
+        Add-SPSInventoryEvent -Message ("Light profile: {0} of {1} site collection(s) reach the size of LightScan.AboveSizeGB and are read without its collectors. They hold {2} GB of the {3} GB of the inventory ({4}%)." -f $lightScanSummary.LightSiteCount, $lightScanSummary.SiteCount, $lightScanSummary.LightGB.ToString('0.##', [System.Globalization.CultureInfo]::InvariantCulture), $lightScanSummary.TotalGB.ToString('0.##', [System.Globalization.CultureInfo]::InvariantCulture), $lightScanSummary.LightSharePercent.ToString('0.#', [System.Globalization.CultureInfo]::InvariantCulture)) -Level Information
     }
     $largeContentThresholds = if ($settings.ContainsKey('LargeContentThresholds')) {
         $settings.LargeContentThresholds
