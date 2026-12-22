@@ -1009,8 +1009,11 @@ An ignored receiver is left out of the count and out of the score, but not out o
 
 When one assembly that is not ignored makes more than half of the receivers of the farm, and there
 are at least 100 receivers, the log warns, names the assembly and gives the line to add to
-`IgnoreAssemblies`. The scan still counts it: only the operator can tell an antivirus from code that
-has to be remediated. Remove a name from the list to count its receivers again.
+`IgnoreAssemblies`. The share is worked out from the count of the receivers of each assembly, not
+from the rows of the event receivers report, which keep at most 200 assemblies and classes for a
+site collection, so a site collection with many classes does not change it. The scan still counts the
+assembly: only the operator can tell an antivirus from code that has to be remediated. Remove a name
+from the list to count its receivers again.
 
 ## MigrationWaves section
 

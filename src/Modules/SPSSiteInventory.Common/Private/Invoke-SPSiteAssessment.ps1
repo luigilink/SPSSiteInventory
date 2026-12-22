@@ -73,6 +73,7 @@
     $externalLists = [System.Collections.Generic.List[object]]::new()
     $sharePointAlerts = [System.Collections.Generic.List[object]]::new()
     $eventReceiverClasses = [System.Collections.Generic.List[object]]::new()
+    $eventReceiverAssemblyTotals = [System.Collections.Generic.List[object]]::new()
     $workflowAssociations = [System.Collections.Generic.List[object]]::new()
     $scored = [System.Collections.Generic.List[object]]::new()
     $siteTotal = $Inventory.Count
@@ -151,6 +152,9 @@
                 }
                 foreach ($eventReceiverClass in $signals.EventReceiverClasses) {
                     $eventReceiverClasses.Add($eventReceiverClass)
+                }
+                foreach ($eventReceiverAssemblyTotal in $signals.EventReceiverAssemblyTotals) {
+                    $eventReceiverAssemblyTotals.Add($eventReceiverAssemblyTotal)
                 }
                 foreach ($workflowAssociation in $signals.WorkflowAssociations) {
                     $workflowAssociations.Add($workflowAssociation)
@@ -456,6 +460,7 @@
         ExternalLists = $externalLists.ToArray()
         SharePointAlerts = $sharePointAlerts.ToArray()
         EventReceiverClasses = $eventReceiverClasses.ToArray()
+        EventReceiverAssemblyTotals = $eventReceiverAssemblyTotals.ToArray()
         WorkflowAssociations = $workflowAssociations.ToArray()
         SiteDuration = $siteDuration.ToArray()
     }

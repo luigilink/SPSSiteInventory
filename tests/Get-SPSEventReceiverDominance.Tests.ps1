@@ -107,4 +107,20 @@ Describe 'Get-SPSEventReceiverDominance' {
         $old.PSObject.Properties.Remove('Ignored')
         (Get-Dominance -Row @($old)).ReceiverCount | Should -Be 500
     }
+
+    It 'reads the totals by assembly that the assessment gives, which have no class and no full name' {
+        $total = @(
+            [PSCustomObject]@{ SiteUrl = 'https://intranet/sites/a'; AssemblyName = 'TrendMicro.Agent'; PublicKeyToken = 'aaaa'; ReceiverCount = 1000; Ignored = $false }
+            [PSCustomObject]@{ SiteUrl = 'https://intranet/sites/a'; AssemblyName = 'Contoso.Intranet'; PublicKeyToken = 'bbbb'; ReceiverCount = 205; Ignored = $false }
+            [PSCustomObject]@{ SiteUrl = 'https://intranet/sites/b'; AssemblyName = 'TrendMicro.Agent'; PublicKeyToken = 'aaaa'; ReceiverCount = 500; Ignored = $false }
+        )
+
+        $result = Get-Dominance -Row $total
+
+        $result.AssemblyName | Should -Be 'TrendMicro.Agent'
+        $result.ReceiverCount | Should -Be 1500
+        $result.TotalReceiverCount | Should -Be 1705
+        $result.Percent | Should -Be 88
+        $result.SiteCount | Should -Be 2
+    }
 }

@@ -101,7 +101,9 @@ Describe 'Invoke-SPSSiteInventory.ps1 and the event receivers' {
 
         $dominance | Should -HaveCount 1
         $dominance[0].Extent.Text | Should -Be 'Get-SPSEventReceiverDominance -Row $Row'
-        $script:Text | Should -Match '\} \$eventReceiverClasses\r?\n\s+if \(\$null -ne \$dominantReceiver\) \{'
+        # The totals by assembly are the ones of the count: the rows of the report stop at 200 groups for each site collection.
+        $script:Text | Should -Match '\} @\(\$assessment\.EventReceiverAssemblyTotals\)\r?\n\s+if \(\$null -ne \$dominantReceiver\) \{'
+        $script:Text | Should -Not -Match '\} \$eventReceiverClasses\r?\n\s+if \(\$null -ne \$dominantReceiver\) \{'
         $event | Should -HaveCount 1
         $event[0].Extent.Text | Should -Match '-Level Warning'
         $event[0].Extent.Text | Should -Match 'EventReceivers\.IgnoreAssemblies'

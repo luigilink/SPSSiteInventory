@@ -8,8 +8,12 @@
         assembly can make almost all the receivers that a farm has and decide most of the score of the
         EventReceivers signal, which then says "many lists" and not "much custom code".
 
-        The function reads the rows of the event receiver report (from every site collection, the receivers that
-        the signal counts and the ones that are ignored), groups the receivers by assembly (its name and its
+        The function reads the receivers of every site collection by assembly (the receivers that the signal
+        counts and the ones that are ignored), as the orchestrator gets them from the assessment
+        (EventReceiverAssemblyTotals: one row for each assembly of a site collection, with SiteUrl, AssemblyName,
+        PublicKeyToken, ReceiverCount and Ignored). Those totals are the ones of the count, so they do not stop
+        at the 200 assemblies and classes that the detail rows keep for a site collection, and they are there
+        when the rows could not be built. The function groups the receivers by assembly (its name and its
         public key token, without regard to case, as the HTML report does) and returns the assembly that has
         the most counted receivers when:
 
@@ -26,7 +30,8 @@
         Private because it is an implementation detail of the orchestrator.
 
         .PARAMETER Row
-        The rows of the event receiver report (from ConvertTo-SPSEventReceiverClassRow).
+        The totals by assembly (EventReceiverAssemblyTotals of the assessment). A row of the event receiver
+        report works as well, as it has the same fields.
 
         .PARAMETER MinimumReceiver
         The fewest receivers, in all, for which the function gives a result. Defaults to 100.

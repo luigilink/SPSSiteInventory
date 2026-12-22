@@ -1641,15 +1641,21 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
         $receiverAssembly = @(& $summarizeReceiver $countedReceiver)
         $ignoredAssembly = @(& $summarizeReceiver $ignoredReceiver)
         $receiverTotal = [int](($countedReceiver | Measure-Object -Property ReceiverCount -Sum).Sum)
+        $ignoredTotal = [int](($ignoredReceiver | Measure-Object -Property ReceiverCount -Sum).Sum)
         $receiverClassTotal = [int](($receiverAssembly | Measure-Object -Property ClassCount -Sum).Sum)
         $receiverSiteTotal = @($countedReceiver | ForEach-Object { [string]$_.SiteUrl } | Sort-Object -Unique).Count
         $receiverSolutionUnknown = @($receiverAssembly | Where-Object { $_.NotChecked }).Count -gt 0
-        # The rows hold at most 200 assemblies and classes for a site collection, and none for one whose detail could not be built: the column is the total.
+        # The rows hold at most 200 assemblies and classes for a site collection, and none for one whose detail could not be built: the columns are the totals.
         $receiverSignalTotal = 0
+        $ignoredSignalTotal = 0
         foreach ($siteRecord in $siteRecords) {
             $siteReceiver = 0
             if ($null -ne $siteRecord.PSObject.Properties['EventReceivers'] -and [System.Int32]::TryParse([System.String]$siteRecord.EventReceivers, [ref]$siteReceiver)) {
                 $receiverSignalTotal += $siteReceiver
+            }
+            $siteReceiver = 0
+            if ($null -ne $siteRecord.PSObject.Properties['IgnoredEventReceivers'] -and [System.Int32]::TryParse([System.String]$siteRecord.IgnoredEventReceivers, [ref]$siteReceiver)) {
+                $ignoredSignalTotal += $siteReceiver
             }
         }
 
@@ -1657,7 +1663,6 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
         [void]$sb.AppendLine('<div class="summary">')
         [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> receiver(s) &middot; <strong>{1}</strong> assembly(ies) &middot; <strong>{2}</strong> class(es) &middot; <strong>{3}</strong> site collection(s)</div>' -f $receiverTotal, $receiverAssembly.Count, $receiverClassTotal, $receiverSiteTotal))
         if ($ignoredAssembly.Count -gt 0) {
-            $ignoredTotal = [int](($ignoredReceiver | Measure-Object -Property ReceiverCount -Sum).Sum)
             $ignoredSiteTotal = @($ignoredReceiver | ForEach-Object { [string]$_.SiteUrl } | Sort-Object -Unique).Count
             [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> receiver(s) ignored &middot; <strong>{1}</strong> assembly(ies) &middot; <strong>{2}</strong> site collection(s)</div>' -f $ignoredTotal, $ignoredAssembly.Count, $ignoredSiteTotal))
         }
@@ -1705,11 +1710,20 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
                 [void]$sb.AppendLine(('<p class="muted">Showing the first {0} of {1} assemblies. The event receivers CSV and JSON files list the others, by site collection (up to 200 assemblies and classes for each).</p>' -f $MaxDetailRow, $receiverAssembly.Count))
             }
         }
+        elseif ($receiverSignalTotal -gt 0) {
+            # Receivers are counted and none has a row that is not ignored: the detail of their site collections is missing, so the table must not say that nothing is counted.
+            [void]$sb.AppendLine(('<p><strong>Partial detail:</strong> the site collections have <strong>{0}</strong> custom event receiver(s) in all (the EventReceivers column), and the detail accounts for <strong>0</strong> of them: it has rows only for ignored receivers. A site collection with more than 200 assemblies and classes keeps the first 200 in the detail, and one whose detail could not be built has none. The column is exact.</p>' -f $receiverSignalTotal))
+        }
         else {
             [void]$sb.AppendLine('<p>No custom event receiver is counted: every one that was found is ignored (EventReceivers.IgnoreAssemblies in the settings).</p>')
         }
+        if ($ignoredAssembly.Count -gt 0 -or $ignoredSignalTotal -gt 0) {
+            [void]$sb.AppendLine('<p><strong>Ignored event receivers.</strong> The settings ignore these assemblies (EventReceivers.IgnoreAssemblies): their receivers are not in the EventReceivers signal or in the score, and the event receivers CSV and JSON files list them with Ignored set to True. Remove an assembly from the setting to count its receivers again.</p>')
+            if ($ignoredTotal -lt $ignoredSignalTotal) {
+                [void]$sb.AppendLine(('<p><strong>Partial detail:</strong> the site collections have <strong>{0}</strong> ignored event receiver(s) in all (the IgnoredEventReceivers column), and the detail accounts for <strong>{1}</strong> of them. A site collection with more than 200 assemblies and classes keeps the first 200 in the detail, and one whose detail could not be built has none. The column is exact.</p>' -f $ignoredSignalTotal, $ignoredTotal))
+            }
+        }
         if ($ignoredAssembly.Count -gt 0) {
-            [void]$sb.AppendLine('<p><strong>Ignored event receivers.</strong> The settings ignore these assemblies (EventReceivers.IgnoreAssemblies): their receivers are not in the EventReceivers signal, in the score or in the table above, and the event receivers CSV and JSON files list them with Ignored set to True. Remove an assembly from the setting to count its receivers again.</p>')
             [void]$sb.AppendLine('<div class="table-scroll">')
             [void]$sb.AppendLine('<table class="eventreceivers ignored">')
             [void]$sb.AppendLine('<thead><tr><th>Assembly</th><th>Version</th><th class="num">Classes</th><th class="num">Receivers</th><th class="num">Site collections</th></tr></thead>')

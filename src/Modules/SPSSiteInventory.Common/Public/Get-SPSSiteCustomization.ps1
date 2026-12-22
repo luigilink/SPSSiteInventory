@@ -31,6 +31,10 @@
         counted in EventReceivers, so it is not in the score either. IgnoredEventReceivers counts such
         receivers, and the rows of EventReceiverClasses that they make are marked Ignored, so that the event
         receiver report still lists them. EventReceiverExamples leaves them out, as it describes the count.
+        EventReceiverAssemblyTotals holds one row for each assembly (SiteUrl, AssemblyName, PublicKeyToken,
+        ReceiverCount, Ignored) with all its custom receivers, the ignored ones included: the farm-wide
+        weight of an assembly is read from them and not from the rows of EventReceiverClasses, which stop
+        at 200 groups and are missing when they cannot be built.
 
         Workflows are split by platform because their migration cost differs sharply:
 
@@ -420,6 +424,7 @@
         EventReceivers           = 0
         IgnoredEventReceivers    = 0
         EventReceiverClasses     = @()
+        EventReceiverAssemblyTotals = @()
         EventReceiverExamples    = ''
         SubsiteCount             = 0
         MaxSubsiteDepth          = 0
@@ -436,6 +441,8 @@
     $contentTypes = [System.Collections.Generic.List[object]]::new()
     $contentTypeIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $eventReceiverTable = [System.Collections.Generic.Dictionary[System.String, System.Object]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    # The receivers by assembly, counted as EventReceivers and IgnoredEventReceivers are: they do not depend on the detail, which stops at 200 groups.
+    $receiverAssemblyTotal = [System.Collections.Generic.Dictionary[System.String, System.Object]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $maxEventReceiverGroup = 200
     $eventReceiverGroupsLeftOut = $false
     $eventReceiverDetailError = ''
@@ -1003,6 +1010,12 @@
                                 else {
                                     $signals.EventReceivers++
                                 }
+                                $assemblyTotal = $null
+                                if (-not $receiverAssemblyTotal.TryGetValue([System.String]$receiver.Assembly, [ref]$assemblyTotal)) {
+                                    $assemblyTotal = [PSCustomObject]@{ Assembly = [System.String]$receiver.Assembly; ReceiverCount = 0; Ignored = [System.Boolean]$receiverIgnored }
+                                    $receiverAssemblyTotal.Add([System.String]$receiver.Assembly, $assemblyTotal)
+                                }
+                                $assemblyTotal.ReceiverCount++
                                 # The detail only describes the count: a receiver that cannot be grouped never changes it, and ends the detail of the site.
                                 if (-not $eventReceiverDetailError) {
                                     try {
@@ -1873,6 +1886,20 @@
     if ($unreadablePageCount -gt $maxPageWarnings) {
         Write-Warning -Message "$($unreadablePageCount - $maxPageWarnings) more page(s) could not be read on site '$($Site.Url)'; only the first $maxPageWarnings are reported."
     }
+
+    # The totals by assembly come from the count and not from the detail, so that the cap of the detail and a detail that fails never change them.
+    $signals.EventReceiverAssemblyTotals = @(
+        foreach ($assemblyTotal in $receiverAssemblyTotal.Values) {
+            $identity = ConvertFrom-SPSAssemblyName -DisplayName $assemblyTotal.Assembly
+            [PSCustomObject]@{
+                SiteUrl        = [System.String]$Site.Url
+                AssemblyName   = $identity.Name
+                PublicKeyToken = $identity.PublicKeyToken
+                ReceiverCount  = [System.Int32]$assemblyTotal.ReceiverCount
+                Ignored        = [System.Boolean]$assemblyTotal.Ignored
+            }
+        }
+    )
 
     # The detail never changes the signal: when it cannot be built, the site keeps its counts and has no rows for it.
     if (-not $eventReceiverDetailError) {

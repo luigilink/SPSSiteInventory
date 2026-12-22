@@ -342,10 +342,11 @@ try {
     $sharePointAlerts = @($assessment.SharePointAlerts)
     $eventReceiverClasses = @($assessment.EventReceiverClasses)
     # One assembly (an antivirus, a backup agent) can make most of the receivers of a farm and decide the score of the signal.
+    # It is read from the totals by assembly, which the cap of the detail rows (200 groups for each site collection) does not change.
     $dominantReceiver = & $commonModule {
         param ($Row)
         Get-SPSEventReceiverDominance -Row $Row
-    } $eventReceiverClasses
+    } @($assessment.EventReceiverAssemblyTotals)
     if ($null -ne $dominantReceiver) {
         Add-SPSInventoryEvent -Message ("One assembly, {0}, makes {1} of the {2} event receivers found ({3}%), on {4} site collection(s). The EventReceivers signal counts them, so the score of a site collection can say how many lists it has and not how much custom code. If it is an antivirus, a backup agent or another agent that is not business code, name it in EventReceivers.IgnoreAssemblies of the settings (for example '{0}'): its receivers are then left out of the score, and they stay in the event receivers report." -f $dominantReceiver.AssemblyName, $dominantReceiver.ReceiverCount, $dominantReceiver.TotalReceiverCount, $dominantReceiver.Percent.ToString([System.Globalization.CultureInfo]::InvariantCulture), $dominantReceiver.SiteCount) -Level Warning
     }

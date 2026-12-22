@@ -355,7 +355,9 @@ folder can be moved, zipped and sent. The manifest lists the pages in `Files.Inv
   receivers it accounts for when that is fewer than the `EventReceivers` column (a site collection
   keeps its first 200 assemblies and classes, and one whose detail could not be built has none). The assemblies that the settings
   ignore (`EventReceivers.IgnoreAssemblies`) are not in that table: a table of their own, below it, gives their
-  receivers, classes and site collections. The *Workflow
+  receivers, classes and site collections, with the same kind of note when it accounts for fewer receivers than
+  the `IgnoredEventReceivers` column. When the counted receivers have no row at all, the section says so and does
+  not say that nothing is counted. The *Workflow
   associations* section is there when a site collection has some: it lists the classic workflow
   associations behind `Workflow2010Count`, the counted ones with the most running instances first,
   with their web, their list or library and their running instances; a note says how many it
