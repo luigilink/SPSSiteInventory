@@ -55,19 +55,25 @@
 
         [Parameter()]
         [System.String[]]
-        $ExcludedCollector = @()
+        $ExcludedCollector = @(),
+
+        [Parameter()]
+        [System.String[]]
+        $IgnoredEventReceiverAssembly = @()
     )
 
     # Fail before any site is read when the alert settings or the target mode are invalid.
     $null = Get-SPSSharePointAlertOption -Settings $SharePointAlertSettings
     $null = Get-SPSTargetProfile -TargetMode $TargetMode
     $null = Get-SPSCollectorOption -Settings @{ Exclude = $ExcludedCollector }
+    $null = Get-SPSEventReceiverOption -Settings @{ IgnoreAssemblies = $IgnoredEventReceiverAssembly }
 
     $contentTypes = [System.Collections.Generic.List[object]]::new()
     $managedMetadataLists = [System.Collections.Generic.List[object]]::new()
     $externalLists = [System.Collections.Generic.List[object]]::new()
     $sharePointAlerts = [System.Collections.Generic.List[object]]::new()
     $eventReceiverClasses = [System.Collections.Generic.List[object]]::new()
+    $eventReceiverAssemblyTotals = [System.Collections.Generic.List[object]]::new()
     $workflowAssociations = [System.Collections.Generic.List[object]]::new()
     $scored = [System.Collections.Generic.List[object]]::new()
     $siteTotal = $Inventory.Count
@@ -113,7 +119,7 @@
                 $customizationWarnings = @()
                 # HTML files only matter where browser file handling is Permissive; SharePoint Online enforces Strict.
                 $scanHtmlFile = [string]$item.BrowserFileHandling -eq 'Permissive'
-                $signals = Get-SPSSiteCustomization -Site $site -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -SolutionAssemblyIndex $SolutionAssemblyIndex -ExcludedCollector $ExcludedCollector -ScanHtmlFile:$scanHtmlFile -WarningVariable customizationWarnings
+                $signals = Get-SPSSiteCustomization -Site $site -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -SolutionAssemblyIndex $SolutionAssemblyIndex -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -ScanHtmlFile:$scanHtmlFile -WarningVariable customizationWarnings
                 foreach ($warning in $customizationWarnings) {
                     $siteWarnings.Add([string]$warning)
                 }
@@ -146,6 +152,9 @@
                 }
                 foreach ($eventReceiverClass in $signals.EventReceiverClasses) {
                     $eventReceiverClasses.Add($eventReceiverClass)
+                }
+                foreach ($eventReceiverAssemblyTotal in $signals.EventReceiverAssemblyTotals) {
+                    $eventReceiverAssemblyTotals.Add($eventReceiverAssemblyTotal)
                 }
                 foreach ($workflowAssociation in $signals.WorkflowAssociations) {
                     $workflowAssociations.Add($workflowAssociation)
@@ -274,6 +283,7 @@
                     ModernBlockerCount = $signals['ModernBlockerCount']
                     ModernBlockers = $signals['ModernBlockers']
                     EventReceivers = $signals['EventReceivers']
+                    IgnoredEventReceivers = $signals['IgnoredEventReceivers']
                     EventReceiverExamples = $signals['EventReceiverExamples']
                     UniquePermissionsCount = $signals['UniquePermissionsCount']
                     ContentTypeCount = $signals['ContentTypeCount']
@@ -396,6 +406,7 @@
                     ModernBlockerCount = $null
                     ModernBlockers = $null
                     EventReceivers = $null
+                    IgnoredEventReceivers = $null
                     EventReceiverExamples = $null
                     UniquePermissionsCount = $null
                     ContentTypeCount = $null
@@ -449,6 +460,7 @@
         ExternalLists = $externalLists.ToArray()
         SharePointAlerts = $sharePointAlerts.ToArray()
         EventReceiverClasses = $eventReceiverClasses.ToArray()
+        EventReceiverAssemblyTotals = $eventReceiverAssemblyTotals.ToArray()
         WorkflowAssociations = $workflowAssociations.ToArray()
         SiteDuration = $siteDuration.ToArray()
     }

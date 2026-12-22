@@ -20,6 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at". A skipped signal that has a weight or is blocking raises a warning, and the log lists the skipped collectors.
   A skipped collector does not make the assessment `Partial`. Without the section nothing changes:
   `NotCollectedSignals` is empty and the outputs are the same as before. (#156)
+- A new optional `EventReceivers` section of the settings, with `IgnoreAssemblies`, a list of assembly names or
+  wildcard patterns (matched without regard to case against the name of the assembly and its full name) whose event
+  receivers are left out of the `EventReceivers` signal, and so out of the score. An antivirus or a backup agent
+  registers its receivers on the lists of every site collection, so that one assembly could make almost all the
+  receivers of a farm and most of the score of the signal. The names are validated when the settings are loaded: an
+  empty name, one made only of wildcards and one that is not a valid pattern are rejected. An ignored receiver is
+  not lost: the new `IgnoredEventReceivers` column counts it for each site collection, the event receivers report
+  lists it with the new `Ignored` column set to `True`, and the HTML report shows the ignored assemblies in a table
+  of their own. When one assembly that is not ignored makes more than half of the receivers of a farm (at least 100),
+  the log warns, names it and gives the line to add to the settings. Without the section nothing is ignored, and the
+  signal, the score and the reports are the same as before (`IgnoredEventReceivers` is 0). (#162)
 
 ### Changed
 

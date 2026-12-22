@@ -14,6 +14,10 @@
         MaximumGroup of them. The groups that exist go on counting. The signal that counts the receivers
         is not read from this table, so a group that is left out never changes it.
 
+        A receiver of an assembly that the operator ignores (EventReceivers.IgnoreAssemblies) is grouped
+        too, and its group is marked Ignored: it stays in the event receiver report, and the signal does not
+        count it. The assembly decides, so every receiver of a group is ignored or none is.
+
         Private because it is an implementation detail of Get-SPSSiteCustomization.
 
         .PARAMETER Table
@@ -27,6 +31,9 @@
 
         .PARAMETER MaximumGroup
         The most groups that the table may hold. Defaults to 200.
+
+        .PARAMETER Ignored
+        Marks the group of the receiver as ignored. Defaults to $false.
 
         .EXAMPLE
         $null = Add-SPSEventReceiverClass -Table $table -Receiver $receiver -List $list
@@ -50,7 +57,11 @@
         [Parameter()]
         [ValidateRange(1, 100000)]
         [System.Int32]
-        $MaximumGroup = 200
+        $MaximumGroup = 200,
+
+        [Parameter()]
+        [System.Boolean]
+        $Ignored = $false
     )
 
     $assembly = [System.String]$Receiver.Assembly
@@ -72,6 +83,7 @@
             List          = [System.Collections.Generic.HashSet[System.String]]::new([System.StringComparer]::OrdinalIgnoreCase)
             EventType     = [System.Collections.Generic.HashSet[System.String]]::new([System.StringComparer]::OrdinalIgnoreCase)
             FirstListUrl  = $firstListUrl
+            Ignored       = $Ignored
         }
         $Table.Add($key, $group)
     }

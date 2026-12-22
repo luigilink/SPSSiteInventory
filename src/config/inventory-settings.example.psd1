@@ -115,6 +115,27 @@
     # }
 
     # -------------------------------------------------------------------------------
+    # EventReceivers (optional)
+    #
+    # The EventReceivers signal counts the event receivers that are registered from a custom
+    # assembly. An antivirus or a backup agent registers its receivers on the lists of every site
+    # collection, so one assembly can make almost all the receivers of a farm, and most of the
+    # score of the signal. EventReceivers.IgnoreAssemblies lists the assemblies whose receivers are
+    # left out of the signal and of the score. Each name is a pattern, matched without regard to
+    # case against the assembly name (without its version and key) and against its full name; * and
+    # ? are wildcards, so 'TrendMicro.PortalProtect.*' names every assembly of a product. A name
+    # that is empty, made only of wildcards or not a valid pattern is rejected.
+    #
+    # An ignored receiver is not lost: IgnoredEventReceivers counts it for each site collection, and
+    # the event receivers report lists it with Ignored set to True. When one assembly makes more than
+    # half of the receivers of the farm, the log warns and gives the line to add here. Leave the
+    # section out (the default) to count every custom receiver, as in the earlier versions.
+    # -------------------------------------------------------------------------------
+    # EventReceivers = @{
+    #     IgnoreAssemblies = @('TrendMicro.PortalProtect.*')
+    # }
+
+    # -------------------------------------------------------------------------------
     # Site-template parity rules (SMAT P0 scope)
     #
     # SPSSiteInventory maps each root-web template to:

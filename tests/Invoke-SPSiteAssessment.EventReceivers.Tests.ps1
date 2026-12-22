@@ -38,6 +38,7 @@ Describe 'Invoke-SPSiteAssessment event receivers' {
                     EventReceivers = 3
                     EventReceiverExamples = ('Contoso.Intranet / Contoso.Intranet.ItemReceiver: 3 receiver(s) on 1 list(s) at {0}' -f $Site.Url)
                     EventReceiverClasses = @($row)
+                    EventReceiverAssemblyTotals = @([PSCustomObject]@{ SiteUrl = $Site.Url; AssemblyName = 'Contoso.Intranet'; PublicKeyToken = '0123456789abcdef'; ReceiverCount = 3; Ignored = $false })
                     CustomizationInventoryComplete = $true
                     ContentTypeInventoryComplete = $true
                 }
@@ -60,6 +61,29 @@ Describe 'Invoke-SPSiteAssessment event receivers' {
         $result.Inventory[0].EventReceiverExamples | Should -Be 'Contoso.Intranet / Contoso.Intranet.ItemReceiver: 3 receiver(s) on 1 list(s) at https://intranet/sites/first'
         $result.Inventory[1].AssessmentStatus | Should -Be 'Failed'
         $result.Inventory[1].EventReceiverExamples | Should -BeNullOrEmpty
+    }
+
+    It 'returns the totals by assembly of all the sites that were assessed, which the dominance of the farm is read from' {
+        $result = InModuleScope SPSSiteInventory.Common {
+            $inventory = @(
+                [PSCustomObject]@{ Url = 'https://intranet/sites/first'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+                [PSCustomObject]@{ Url = 'https://intranet/sites/denied'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+                [PSCustomObject]@{ Url = 'https://intranet/sites/last'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+            )
+            Invoke-SPSiteAssessment -Inventory $inventory -Scoring @{ Weights = @{}; Thresholds = @{}; BlockingSignals = @() }
+        }
+
+        @($result.EventReceiverAssemblyTotals | ForEach-Object { $_.SiteUrl }) | Should -Be @('https://intranet/sites/first', 'https://intranet/sites/last')
+        @($result.EventReceiverAssemblyTotals | ForEach-Object { $_.ReceiverCount }) | Should -Be @(3, 3)
+    }
+
+    It 'returns no total for sites that have none' {
+        $result = InModuleScope SPSSiteInventory.Common {
+            Mock Get-SPSSiteCustomization { @{ EventReceivers = 0; CustomizationInventoryComplete = $true; ContentTypeInventoryComplete = $true } }
+            Invoke-SPSiteAssessment -Inventory @([PSCustomObject]@{ Url = 'https://intranet/sites/first'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }) -Scoring @{ Weights = @{}; Thresholds = @{}; BlockingSignals = @() }
+        }
+
+        @($result.EventReceiverAssemblyTotals) | Should -HaveCount 0
     }
 
     It 'returns the event receiver rows of all the sites that were assessed' {
@@ -97,5 +121,52 @@ Describe 'Invoke-SPSiteAssessment event receivers' {
             $null = Invoke-SPSiteAssessment -Inventory $inventory -Scoring $scoring
             Should -Invoke Get-SPSSiteCustomization -Times 1 -Exactly -ParameterFilter { $null -eq $SolutionAssemblyIndex }
         }
+    }
+
+    It 'gives the ignored assemblies to the collector of every site, and none when there is none' {
+        InModuleScope SPSSiteInventory.Common {
+            $inventory = @(
+                [PSCustomObject]@{ Url = 'https://intranet/sites/first'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+                [PSCustomObject]@{ Url = 'https://intranet/sites/last'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+            )
+            $scoring = @{ Weights = @{}; Thresholds = @{}; BlockingSignals = @() }
+
+            $null = Invoke-SPSiteAssessment -Inventory $inventory -Scoring $scoring -IgnoredEventReceiverAssembly @('TrendMicro.PortalProtect.*')
+            Should -Invoke Get-SPSSiteCustomization -Times 2 -Exactly -ParameterFilter { @($IgnoredEventReceiverAssembly).Count -eq 1 -and $IgnoredEventReceiverAssembly[0] -eq 'TrendMicro.PortalProtect.*' }
+
+            $null = Invoke-SPSiteAssessment -Inventory $inventory -Scoring $scoring
+            Should -Invoke Get-SPSSiteCustomization -Times 2 -Exactly -ParameterFilter { @($IgnoredEventReceiverAssembly).Count -eq 0 }
+        }
+    }
+
+    It 'fails before it reads any site when an ignored assembly is not valid' -ForEach @(
+        @{ Pattern = '*'; Message = '*a pattern made only of wildcards*' }
+        @{ Pattern = 'Contoso.['; Message = '*which is not a valid pattern*' }
+    ) {
+        InModuleScope SPSSiteInventory.Common -Parameters @{ Pattern = $Pattern; Message = $Message } {
+            $inventory = @([PSCustomObject]@{ Url = 'https://intranet/sites/first'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' })
+
+            { Invoke-SPSiteAssessment -Inventory $inventory -Scoring @{ Weights = @{}; Thresholds = @{}; BlockingSignals = @() } -IgnoredEventReceiverAssembly @($Pattern) } | Should -Throw -ExpectedMessage $Message
+            Should -Invoke Get-SPSite -Times 0 -Exactly
+        }
+    }
+
+    It 'gives the number of ignored receivers of each site in its record, and keeps it null for a site that failed' {
+        $result = InModuleScope SPSSiteInventory.Common {
+            Mock Get-SPSSiteCustomization {
+                @{ EventReceivers = 1; IgnoredEventReceivers = 2; CustomizationInventoryComplete = $true; ContentTypeInventoryComplete = $true }
+            }
+            $inventory = @(
+                [PSCustomObject]@{ Url = 'https://intranet/sites/first'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+                [PSCustomObject]@{ Url = 'https://intranet/sites/denied'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+            )
+            Invoke-SPSiteAssessment -Inventory $inventory -Scoring @{ Weights = @{}; Thresholds = @{}; BlockingSignals = @() }
+        }
+
+        $result.Inventory[0].EventReceivers | Should -Be 1
+        $result.Inventory[0].IgnoredEventReceivers | Should -Be 2
+        $result.Inventory[1].AssessmentStatus | Should -Be 'Failed'
+        $result.Inventory[1].IgnoredEventReceivers | Should -BeNullOrEmpty
+        @($result.Inventory[1].PSObject.Properties.Name) | Should -Contain 'IgnoredEventReceivers'
     }
 }

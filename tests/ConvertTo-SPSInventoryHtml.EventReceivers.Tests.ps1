@@ -12,12 +12,13 @@ BeforeAll {
     function New-Row {
         param (
             [string]$Site = 'https://intranet/sites/team', [string]$AssemblyName = 'Contoso.Intranet', [string]$Version = '1.0.0.0', [string]$Token = '0123456789abcdef',
-            [string]$Class = 'Contoso.Intranet.ItemReceiver', [int]$Receivers = 6, [int]$Lists = 2, [string]$Match = 'NotChecked', [string]$Farm = '', [string]$Package = ''
+            [string]$Class = 'Contoso.Intranet.ItemReceiver', [int]$Receivers = 6, [int]$Lists = 2, [string]$Match = 'NotChecked', [string]$Farm = '', [string]$Package = '',
+            [bool]$Ignored = $false
         )
         [PSCustomObject]@{
             SiteUrl = $Site; Assembly = ('{0}, Version={1}, Culture=neutral, PublicKeyToken={2}' -f $AssemblyName, $Version, $Token); AssemblyName = $AssemblyName
             AssemblyVersion = $Version; PublicKeyToken = $Token; Class = $Class; ReceiverCount = $Receivers; ListCount = $Lists
-            EventTypes = 'ItemAdded'; FirstListUrl = '/sites/team/Lists/Tasks'; SolutionMatch = $Match; FarmSolutionName = $Farm; PackageName = $Package
+            EventTypes = 'ItemAdded'; FirstListUrl = '/sites/team/Lists/Tasks'; SolutionMatch = $Match; FarmSolutionName = $Farm; PackageName = $Package; Ignored = $Ignored
         }
     }
 
@@ -324,5 +325,185 @@ Describe 'ConvertTo-SPSInventoryHtml event receivers' {
         $cell[3] | Should -Be '1'
         $cell[4] | Should -Be '2'
         $cell[5] | Should -Be '1'
+    }
+}
+
+Describe 'ConvertTo-SPSInventoryHtml and the event receivers that the settings ignore' {
+    BeforeAll {
+        # The rows of one table: the one of the receivers that are counted, or the one of the receivers that the settings ignore.
+        function Get-TableRow {
+            param ([string]$Section, [string]$Class)
+            $table = [regex]::Match($Section, ('(?s)<table class="{0}">.*?</table>' -f $Class)).Value
+            @([regex]::Matches($table, '(?s)<tr><td>.*?</tr>') | ForEach-Object { $_.Value })
+        }
+
+        $script:Agent = @{
+            AssemblyName = 'TrendMicro.PortalProtect.hookWCUtility'; Version = '2.5.0.0'; Token = '3d25d8fff8a3665b'
+            Class = 'TrendMicro.PortalProtect.hookWCUtility.PPItemEventReceiver'; Ignored = $true
+        }
+    }
+
+    It 'leaves the ignored assemblies out of the summary and of the first table, and gives them a table of their own' {
+        $row = @(
+            (New-Row -Site 'https://intranet/sites/a' -Receivers 4)
+            (New-Row -Site 'https://intranet/sites/a' @script:Agent -Receivers 9000 -Lists 300)
+            (New-Row -Site 'https://intranet/sites/b' @script:Agent -Receivers 100 -Lists 10)
+        )
+
+        $section = Get-Section -Html (Get-Report -Row $row)
+
+        $section | Should -Match '<div class="summary-total"><strong>4</strong> receiver\(s\) &middot; <strong>1</strong> assembly\(ies\) &middot; <strong>1</strong> class\(es\) &middot; <strong>1</strong> site collection\(s\)</div>'
+        $section | Should -Match '<div class="summary-total"><strong>9100</strong> receiver\(s\) ignored &middot; <strong>1</strong> assembly\(ies\) &middot; <strong>2</strong> site collection\(s\)</div>'
+        $counted = @(Get-TableRow -Section $section -Class 'eventreceivers')
+        $counted | Should -HaveCount 1
+        $counted[0] | Should -Not -Match 'TrendMicro'
+        $ignored = @(Get-TableRow -Section $section -Class 'eventreceivers ignored')
+        $ignored | Should -HaveCount 1
+        $cell = @(Get-Cell -Row $ignored[0])
+        $cell | Should -HaveCount 5
+        $cell[0] | Should -BeExactly 'TrendMicro.PortalProtect.hookWCUtility <span class="muted">3d25d8fff8a3665b</span>'
+        $cell[1] | Should -BeExactly '2.5.0.0'
+        $cell[2] | Should -BeExactly '1'
+        $cell[3] | Should -BeExactly '9100'
+        $cell[4] | Should -BeExactly '2'
+    }
+
+    It 'says where the ignored receivers went, and how to count them again' {
+        $section = Get-Section -Html (Get-Report -Row @((New-Row), (New-Row @script:Agent)))
+
+        $section | Should -Match '<p><strong>Ignored event receivers\.</strong> The settings ignore these assemblies \(EventReceivers\.IgnoreAssemblies\): their receivers are not in the EventReceivers signal or in the score, and the event receivers CSV and JSON files list them with Ignored set to True\. Remove an assembly from the setting to count its receivers again\.</p>'
+    }
+
+    It 'adds nothing about ignored receivers when no row is ignored, and counts a row that has no Ignored column, as the files of the earlier versions do' -ForEach @(
+        @{ Case = 'Ignored is False'; Remove = $false }
+        @{ Case = 'there is no Ignored column'; Remove = $true }
+    ) {
+        $row = New-Row
+        if ($Remove) { $row.PSObject.Properties.Remove('Ignored') }
+
+        $section = Get-Section -Html (Get-Report -Row @($row))
+
+        $section | Should -Not -Match 'Ignored event receivers' -Because $Case
+        $section | Should -Not -Match 'receiver\(s\) ignored' -Because $Case
+        $section | Should -Not -Match 'class="eventreceivers ignored"' -Because $Case
+        @(Get-TableRow -Section $section -Class 'eventreceivers') | Should -HaveCount 1
+    }
+
+    It 'reads Ignored as the text True or False, which is what a row read from a CSV file has' -ForEach @(
+        @{ Value = 'True'; Counted = 0; Ignored = 1 }
+        @{ Value = 'true'; Counted = 0; Ignored = 1 }
+        @{ Value = 'False'; Counted = 1; Ignored = 0 }
+        @{ Value = ''; Counted = 1; Ignored = 0 }
+    ) {
+        $row = New-Row
+        $row.Ignored = $Value
+
+        $section = Get-Section -Html (Get-Report -Row @($row))
+
+        @(Get-TableRow -Section $section -Class 'eventreceivers') | Should -HaveCount $Counted
+        @(Get-TableRow -Section $section -Class 'eventreceivers ignored') | Should -HaveCount $Ignored
+    }
+
+    It 'does not say that nothing is counted when the counted receivers have no row, and tells that the detail is partial' {
+        # The EventReceivers column has 5 receivers that are counted, but the detail of their site collection could not be built: the only rows are the ignored ones.
+        $first = [PSCustomObject]@{ InventoryScope = 'SiteCollection'; Url = 'https://intranet/sites/a'; Title = 'A'; WebApp = 'Intranet'; AssessmentStatus = 'Complete'; Category = 1; CategoryName = 'Simple'; Wave = 1; WaveName = 'Quick wins'; Score = 0; Reasons = ''; EventReceivers = 5; IgnoredEventReceivers = 0 }
+        $second = [PSCustomObject]@{ InventoryScope = 'SiteCollection'; Url = 'https://intranet/sites/b'; Title = 'B'; WebApp = 'Intranet'; AssessmentStatus = 'Complete'; Category = 1; CategoryName = 'Simple'; Wave = 1; WaveName = 'Quick wins'; Score = 0; Reasons = ''; EventReceivers = 0; IgnoredEventReceivers = 40 }
+
+        $section = Get-Section -Html (Get-Report -Row @((New-Row -Site 'https://intranet/sites/b' @script:Agent -Receivers 40 -Lists 10)) -Extra @{ InputObject = @($first, $second) })
+
+        $section | Should -Not -Match 'No custom event receiver is counted'
+        $section | Should -Not -Match 'every one that was found is ignored'
+        $section | Should -Match '<p><strong>Partial detail:</strong> the site collections have <strong>5</strong> custom event receiver\(s\) in all \(the EventReceivers column\), and the detail accounts for <strong>0</strong> of them: it has rows only for ignored receivers\.'
+        $section | Should -Match 'one whose detail could not be built has none\. The column is exact\.</p>'
+        $section | Should -Not -Match '<table class="eventreceivers">'
+        @(Get-TableRow -Section $section -Class 'eventreceivers ignored') | Should -HaveCount 1
+    }
+
+    It 'compares the ignored table with the IgnoredEventReceivers column, and says when the detail is partial' {
+        $site = [PSCustomObject]@{ InventoryScope = 'SiteCollection'; Url = 'https://intranet/sites/team'; Title = 'Team'; WebApp = 'Intranet'; AssessmentStatus = 'Complete'; Category = 1; CategoryName = 'Simple'; Wave = 1; WaveName = 'Quick wins'; Score = 0; Reasons = ''; EventReceivers = 6; IgnoredEventReceivers = 9000 }
+        $row = @((New-Row -Receivers 6), (New-Row @script:Agent -Receivers 200 -Lists 20))
+
+        $section = Get-Section -Html (Get-Report -Row $row -Extra @{ InputObject = @($site) })
+
+        $section | Should -Match '<p><strong>Partial detail:</strong> the site collections have <strong>9000</strong> ignored event receiver\(s\) in all \(the IgnoredEventReceivers column\), and the detail accounts for <strong>200</strong> of them\.'
+        $section | Should -Not -Match 'custom event receiver\(s\) in all'
+        @(Get-TableRow -Section $section -Class 'eventreceivers ignored') | Should -HaveCount 1
+    }
+
+    It 'says nothing about partial detail for the ignored receivers when the table has all of them, or the column is missing or empty' -ForEach @(
+        @{ Case = 'the same total'; Ignored = 200 }
+        @{ Case = 'a smaller total'; Ignored = 100 }
+        @{ Case = 'no column'; Ignored = $null }
+        @{ Case = 'an empty column'; Ignored = '' }
+    ) {
+        $site = [PSCustomObject]@{ InventoryScope = 'SiteCollection'; Url = 'https://intranet/sites/team'; Title = 'Team'; WebApp = 'Intranet'; AssessmentStatus = 'Complete'; Category = 1; CategoryName = 'Simple'; Wave = 1; WaveName = 'Quick wins'; Score = 0; Reasons = ''; EventReceivers = 6 }
+        if ($null -ne $Ignored) { $site | Add-Member -NotePropertyName IgnoredEventReceivers -NotePropertyValue $Ignored }
+
+        $section = Get-Section -Html (Get-Report -Row @((New-Row -Receivers 6), (New-Row @script:Agent -Receivers 200 -Lists 20)) -Extra @{ InputObject = @($site) })
+
+        $section | Should -Not -Match 'ignored event receiver\(s\) in all' -Because $Case
+    }
+
+    It 'still introduces the ignored receivers, without a table, when the column has some and none has a row: <Case>' -ForEach @(
+        @{ Case = 'both columns'; RemoveCounted = $false }
+        @{ Case = 'only the ignored column'; RemoveCounted = $true }
+    ) {
+        $site = [PSCustomObject]@{ InventoryScope = 'SiteCollection'; Url = 'https://intranet/sites/team'; Title = 'Team'; WebApp = 'Intranet'; AssessmentStatus = 'Complete'; Category = 1; CategoryName = 'Simple'; Wave = 1; WaveName = 'Quick wins'; Score = 0; Reasons = ''; EventReceivers = 6; IgnoredEventReceivers = 40 }
+        if ($RemoveCounted) { $site.PSObject.Properties.Remove('EventReceivers') }
+
+        $section = Get-Section -Html (Get-Report -Row @((New-Row -Receivers 6)) -Extra @{ InputObject = @($site) })
+
+        $section | Should -Match '<p><strong>Ignored event receivers\.</strong> The settings ignore these assemblies'
+        $section | Should -Match 'the site collections have <strong>40</strong> ignored event receiver\(s\) in all \(the IgnoredEventReceivers column\), and the detail accounts for <strong>0</strong> of them\.'
+        $section | Should -Not -Match 'class="eventreceivers ignored"'
+        $section | Should -Not -Match 'receiver\(s\) ignored &middot;'
+    }
+
+    It 'says that no receiver is counted, and still lists the ignored assemblies, when every receiver that was found is ignored' {
+        $site = [PSCustomObject]@{ InventoryScope = 'SiteCollection'; Url = 'https://intranet/sites/team'; Title = 'Team'; WebApp = 'Intranet'; AssessmentStatus = 'Complete'; Category = 1; CategoryName = 'Simple'; Wave = 1; WaveName = 'Quick wins'; Score = 0; Reasons = ''; EventReceivers = 0 }
+
+        $section = Get-Section -Html (Get-Report -Row @((New-Row @script:Agent -Receivers 500 -Lists 20)) -Extra @{ InputObject = @($site) })
+
+        $section | Should -Match '<div class="summary-total"><strong>0</strong> receiver\(s\) &middot; <strong>0</strong> assembly\(ies\) &middot; <strong>0</strong> class\(es\) &middot; <strong>0</strong> site collection\(s\)</div>'
+        $section | Should -Match '<p>No custom event receiver is counted: every one that was found is ignored \(EventReceivers\.IgnoreAssemblies in the settings\)\.</p>'
+        $section | Should -Not -Match '<table class="eventreceivers">'
+        $section | Should -Not -Match 'Partial detail'
+        $section | Should -Match '<strong>500</strong> receiver\(s\) ignored'
+        @(Get-TableRow -Section $section -Class 'eventreceivers ignored') | Should -HaveCount 1
+    }
+
+    It 'compares the first table with the EventReceivers column, which leaves the ignored receivers out, so that they never make the detail look partial' {
+        $site = [PSCustomObject]@{ InventoryScope = 'SiteCollection'; Url = 'https://intranet/sites/team'; Title = 'Team'; WebApp = 'Intranet'; AssessmentStatus = 'Complete'; Category = 1; CategoryName = 'Simple'; Wave = 1; WaveName = 'Quick wins'; Score = 0; Reasons = ''; EventReceivers = 6 }
+        $row = @((New-Row -Receivers 6), (New-Row @script:Agent -Receivers 9000))
+
+        (Get-Section -Html (Get-Report -Row $row -Extra @{ InputObject = @($site) })) | Should -Not -Match 'Partial detail'
+
+        $site.EventReceivers = 10
+        (Get-Section -Html (Get-Report -Row $row -Extra @{ InputObject = @($site) })) | Should -Match 'the site collections have <strong>10</strong> custom event receiver\(s\) in all \(the EventReceivers column\), and this table accounts for <strong>6</strong> of them'
+    }
+
+    It 'shows at most MaxDetailRow ignored assemblies, the one with the most receivers first, and says how many are not shown' {
+        $row = @((New-Row)) + @(1..3 | ForEach-Object { New-Row -AssemblyName ('Agent.A{0}' -f $_) -Class ('Agent.A{0}.Receiver' -f $_) -Receivers (10 * $_) -Ignored $true })
+
+        $section = Get-Section -Html (Get-Report -Row $row -Extra @{ MaxDetailRow = 2 })
+
+        $ignored = @(Get-TableRow -Section $section -Class 'eventreceivers ignored')
+        $ignored | Should -HaveCount 2
+        $ignored[0] | Should -Match 'Agent\.A3'
+        $ignored[1] | Should -Match 'Agent\.A2'
+        $section | Should -Match '<p class="muted">Showing the first 2 of 3 ignored assemblies\. The event receivers CSV and JSON files list the others\.</p>'
+        $section | Should -Not -Match 'Showing the first \d+ of \d+ assemblies'
+    }
+
+    It 'encodes the text of the ignored assemblies, which is registered in SharePoint' {
+        $row = @((New-Row -AssemblyName '<script>alert(1)</script>' -Version '<b>1</b>' -Token '"x"' -Ignored $true))
+
+        $section = Get-Section -Html (Get-Report -Row $row)
+
+        $section | Should -Not -Match '<script>'
+        $section | Should -Not -Match '<b>1'
+        $section | Should -Match '&lt;script&gt;alert\(1\)&lt;/script&gt;'
+        $section | Should -Match '&lt;b&gt;1&lt;/b&gt;'
+        $section | Should -Match '&quot;x&quot;'
     }
 }

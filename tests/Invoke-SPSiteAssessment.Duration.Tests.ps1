@@ -144,7 +144,7 @@ Describe 'Invoke-SPSiteAssessment and the duration of each site collection' {
 
             $result = Invoke-SPSiteAssessment -Inventory @() -Scoring @{ Weights = @{}; Thresholds = @{}; BlockingSignals = @() }
 
-            @($result.PSObject.Properties.Name) | Should -Be @('Inventory', 'ContentTypes', 'ManagedMetadataLists', 'ExternalLists', 'SharePointAlerts', 'EventReceiverClasses', 'WorkflowAssociations', 'SiteDuration')
+            @($result.PSObject.Properties.Name) | Should -Be @('Inventory', 'ContentTypes', 'ManagedMetadataLists', 'ExternalLists', 'SharePointAlerts', 'EventReceiverClasses', 'EventReceiverAssemblyTotals', 'WorkflowAssociations', 'SiteDuration')
         }
     }
 }

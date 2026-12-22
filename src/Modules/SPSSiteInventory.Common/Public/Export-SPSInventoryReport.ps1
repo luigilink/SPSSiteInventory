@@ -27,8 +27,9 @@
         stay out of the HTML report.
 
         Event receiver rows (one for each assembly and class of the custom event receivers that the
-        EventReceivers signal counts, in each site collection) add `*-eventreceivers-*`, as CSV and JSON
-        too, and an Event receivers section to the HTML report.
+        EventReceivers signal counts, in each site collection, and of the ones that the settings ignore,
+        marked Ignored) add `*-eventreceivers-*`, as CSV and JSON too, and an Event receivers section to
+        the HTML report.
 
         Workflow association rows (one for each classic workflow association of a web, or of a list or
         library, that the Workflow2010 signals count) add `*-workflow-associations-*`, as CSV and JSON
@@ -135,8 +136,10 @@
         Optional event receiver rows, from the EventReceiverClasses of Get-SPSSiteCustomization: the
         assembly and the class of the custom event receivers of each site collection, how many receivers
         and lists there are, the event types, the first list, and the solution that ships the assembly
-        when the packages were inspected. When supplied, adds an Event receivers HTML section (when there
-        is at least one row) and dedicated -eventreceivers CSV/JSON files, including valid empty reports.
+        when the packages were inspected. A row whose Ignored is true is one of an assembly that the
+        settings ignore (EventReceivers.IgnoreAssemblies): the signal does not count it. When supplied, adds
+        an Event receivers HTML section (when there is at least one row) and dedicated -eventreceivers
+        CSV/JSON files, including valid empty reports.
 
         .PARAMETER WorkflowAssociations
         Optional workflow association rows, from the WorkflowAssociations of Get-SPSSiteCustomization: the
@@ -703,7 +706,7 @@
         $eventReceiverJsonPath = Join-Path -Path $OutputFolder -ChildPath ('{0}-eventreceivers-{1}.json' -f $BaseName, $timestamp)
         $eventReceiverColumns = @(
             'SiteUrl', 'Assembly', 'AssemblyName', 'AssemblyVersion', 'PublicKeyToken', 'Class', 'ReceiverCount',
-            'ListCount', 'EventTypes', 'FirstListUrl', 'SolutionMatch', 'FarmSolutionName', 'PackageName'
+            'ListCount', 'EventTypes', 'FirstListUrl', 'SolutionMatch', 'FarmSolutionName', 'PackageName', 'Ignored'
         )
         if ($EventReceiverClasses.Count -gt 0) {
             $EventReceiverClasses | Select-Object -Property $eventReceiverColumns |

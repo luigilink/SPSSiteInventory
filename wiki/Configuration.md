@@ -18,6 +18,7 @@ and adjust it. No client-specific value ships in the repository.
 | `LogRetentionDays` | int | Days of run logs kept under the `Logs` folder. |
 | `LargeContentThresholds` | hashtable | Thresholds for large-content parity signals (large site/list/view, checked-out files, file versions). Optional; defaults apply when omitted. |
 | `Collectors` | hashtable | Optional. `Exclude`: the signals whose collection is skipped to speed up the scan of a very large farm (see [Collectors](#collectors-section)). Nothing is skipped by default. |
+| `EventReceivers` | hashtable | Optional. `IgnoreAssemblies`: the assemblies, as names or wildcard patterns, whose event receivers are left out of the `EventReceivers` signal and of the score, such as an antivirus or a backup agent (see [EventReceivers](#eventreceivers-section)). Nothing is ignored by default. |
 | `TemplateParity` | hashtable | Template compatibility and language rules (supported/unsupported/review mapping, optional language allow-list). Optional; built-in defaults apply when omitted. |
 | `PermissionLevels` | hashtable | Permission-level names SharePoint provisions, used to tell custom permission levels apart (`BuiltInNames`, added to the built-in English names). Optional. |
 | `Scope` | hashtable | Which site collections are scanned (`IncludePersonalSites` and `IncludeSiteMasters`, both default `$false`). Optional. |
@@ -965,6 +966,54 @@ never means "not looked at" (the same way as `LowerBoundSignals` does for a scan
 
 A skipped collector does not make the assessment `Partial`: the operator chose to skip it. Leave the
 signal out of `Collectors.Exclude` to collect it again.
+
+## EventReceivers section
+
+```powershell
+EventReceivers = @{
+    # Assemblies whose event receivers are left out of the EventReceivers signal (default: none)
+    IgnoreAssemblies = @('TrendMicro.PortalProtect.*')
+}
+```
+
+The `EventReceivers` signal counts the event receivers that are registered from a custom assembly.
+Some of them are not business code and need no remediation: an antivirus or a backup agent registers
+its receivers on the lists of every site collection, so that one assembly can make almost all the
+receivers of a farm, and most of the score of the signal. `EventReceivers.IgnoreAssemblies` names the
+assemblies whose receivers are left out of the signal, and so out of the score. The section is
+optional, and without it nothing is ignored, as in the earlier versions: the reports and the scores do
+not change.
+
+Each name is a pattern, matched without regard to case against the name of the assembly (without its
+version and its key, for example `TrendMicro.PortalProtect.hookWCUtility`) and against its full name
+(with the version, the culture and the public key token). `*` and `?` are the wildcards of
+PowerShell's `-like`, so `TrendMicro.PortalProtect.*` names every assembly of a product, and a full
+name pins the version or the key, for example `TrendMicro.PortalProtect.hookWCUtility, Version=2.5.0.0, *`.
+
+The settings file is rejected when it is loaded, before any site collection is read, when the section
+has a setting other than `IgnoreAssemblies`, when the value is not a name or a list of names, or when
+a name is empty, made only of wildcards (it would ignore every receiver, so that none would be
+reported) or not a valid pattern. A misspelled setting would otherwise ignore nothing, or too much,
+and nobody would know.
+
+An ignored receiver is left out of the count and out of the score, but not out of the outputs:
+
+- it is not in `EventReceivers`, so it is not in the score, in the reasons or in
+  `EventReceiverExamples`, and not in the *Custom event receivers* table of the HTML report;
+- `IgnoredEventReceivers` gives the number of ignored receivers of each site collection (see
+  [Usage](Usage#output-fields)), so that they can still be added up;
+- the event receivers CSV and JSON files still have its assembly and class, with `Ignored` set to
+  `True`, and the HTML report shows the ignored assemblies in a table of their own below the counted
+  ones;
+- the log lists the ignored names at the start of the run.
+
+When one assembly that is not ignored makes more than half of the receivers of the farm, and there
+are at least 100 receivers, the log warns, names the assembly and gives the line to add to
+`IgnoreAssemblies`. The share is worked out from the count of the receivers of each assembly, not
+from the rows of the event receivers report, which keep at most 200 assemblies and classes for a
+site collection, so a site collection with many classes does not change it. The scan still counts the
+assembly: only the operator can tell an antivirus from code that has to be remediated. Remove a name
+from the list to count its receivers again.
 
 ## MigrationWaves section
 

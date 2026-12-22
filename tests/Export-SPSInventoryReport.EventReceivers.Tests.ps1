@@ -12,12 +12,12 @@ BeforeAll {
     }
 
     function New-Row {
-        param ([string]$Site = 'https://intranet/sites/team', [string]$Class = 'Contoso.Intranet.ItemReceiver', [int]$Receivers = 6, [int]$Lists = 2, [string]$Solution = '')
+        param ([string]$Site = 'https://intranet/sites/team', [string]$Class = 'Contoso.Intranet.ItemReceiver', [int]$Receivers = 6, [int]$Lists = 2, [string]$Solution = '', [bool]$Ignored = $false)
         [PSCustomObject]@{
             SiteUrl = $Site; Assembly = 'Contoso.Intranet, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0123456789abcdef'; AssemblyName = 'Contoso.Intranet'
             AssemblyVersion = '1.0.0.0'; PublicKeyToken = '0123456789abcdef'; Class = $Class; ReceiverCount = $Receivers; ListCount = $Lists
             EventTypes = 'ItemAdded; ItemUpdated'; FirstListUrl = '/sites/team/Lists/Tasks'; SolutionMatch = $(if ($Solution) { 'AssemblyNameAndKey' } else { 'NotChecked' })
-            FarmSolutionName = $Solution; PackageName = $(if ($Solution) { 'Contoso.Intranet.wsp' } else { '' })
+            FarmSolutionName = $Solution; PackageName = $(if ($Solution) { 'Contoso.Intranet.wsp' } else { '' }); Ignored = $Ignored
         }
     }
 
@@ -26,7 +26,7 @@ BeforeAll {
         AssessmentStatus = 'Complete'; Category = 1; CategoryName = 'Simple'; Wave = 1; WaveName = 'Quick wins'; Score = 0; Reasons = ''
         EventReceivers = 6
     }
-    $script:Columns = 'SiteUrl,Assembly,AssemblyName,AssemblyVersion,PublicKeyToken,Class,ReceiverCount,ListCount,EventTypes,FirstListUrl,SolutionMatch,FarmSolutionName,PackageName'
+    $script:Columns = 'SiteUrl,Assembly,AssemblyName,AssemblyVersion,PublicKeyToken,Class,ReceiverCount,ListCount,EventTypes,FirstListUrl,SolutionMatch,FarmSolutionName,PackageName,Ignored'
 }
 
 Describe 'Export-SPSInventoryReport event receivers' {
@@ -71,6 +71,19 @@ Describe 'Export-SPSInventoryReport event receivers' {
         $json | Should -HaveCount 2
         $json[1].Class | Should -Be 'Contoso.Intranet.Other'
         $json[1].ReceiverCount | Should -Be 1
+    }
+
+    It 'writes the Ignored column, False for a receiver that the signal counts and True for one of an ignored assembly, in the CSV and the JSON file' {
+        $rows = @((New-Row), (New-Row -Class 'TrendMicro.Agent' -Receivers 9000 -Lists 300 -Ignored $true))
+        $output = Export-SPSInventoryReport -InputObject @($script:Site) -EventReceiverClasses $rows -OutputFolder (Join-Path $TestDrive 'ign') -BaseName 'Ign'
+
+        $csv = @(Import-Csv -Path $output.EventReceiversCsvPath)
+        $csv[0].Ignored | Should -BeExactly 'False'
+        $csv[1].Ignored | Should -BeExactly 'True'
+        $json = @(Read-JsonRow -Path $output.EventReceiversJsonPath)
+        $json[0].Ignored | Should -BeFalse
+        $json[1].Ignored | Should -BeTrue
+        $json[1].ReceiverCount | Should -Be 9000
     }
 
     It 'writes a valid empty report, with the columns, when the parameter is given with no row' {

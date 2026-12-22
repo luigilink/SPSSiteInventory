@@ -63,4 +63,23 @@ Describe 'Get-SPSEventReceiverExample' {
     ) {
         Get-Example $Row | Should -Be ''
     }
+
+    It 'leaves out the rows of an ignored assembly, which are not behind the count, and takes the five that come after them' {
+        $ignored = New-Row -AssemblyName 'TrendMicro.PortalProtect.hookWCUtility' -Class 'TrendMicro.PPItemEventReceiver' -Receivers 9000 -Lists 300
+        $ignored | Add-Member -NotePropertyName Ignored -NotePropertyValue $true
+        $kept = @(1..6 | ForEach-Object { $row = New-Row -Class ('Contoso.Intranet.C{0}' -f $_) -Receivers (10 - $_); $row | Add-Member -NotePropertyName Ignored -NotePropertyValue $false; $row })
+
+        $text = Get-Example (@($ignored) + $kept)
+
+        $text | Should -Not -Match 'TrendMicro'
+        @($text -split '; ') | Should -HaveCount 5
+        $text | Should -Match '^Contoso\.Intranet / Contoso\.Intranet\.C1: '
+    }
+
+    It 'gives an empty text when every row is ignored' {
+        $row = New-Row
+        $row | Add-Member -NotePropertyName Ignored -NotePropertyValue $true
+
+        Get-Example @($row) | Should -Be ''
+    }
 }

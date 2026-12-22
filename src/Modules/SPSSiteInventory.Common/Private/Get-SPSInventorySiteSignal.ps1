@@ -130,6 +130,7 @@
     & $flag 'UsesCustomFarmFeature' 'Custom farm feature' ''
     & $count 'SandboxSolutions' 'Sandbox solutions' ''
     & $count 'EventReceivers' 'Custom event receivers' 'EventReceiverExamples'
+    & $count 'IgnoredEventReceivers' 'Ignored event receivers' ''
     & $flag 'CustomMasterPage' 'Custom master page' ''
     & $count 'AlternateCssUrlCount' 'Alternate CSS URL (webs)' 'AlternateCssUrlExamples'
     & $count 'XsltListViewCount' 'XSLT list views' 'XsltListViewExamples'

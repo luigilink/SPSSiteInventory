@@ -67,6 +67,7 @@ Describe 'Get-SPSInventorySiteSignal' {
         @{ Field = 'UsesCustomFarmFeature'; Value = $true; Label = 'Custom farm feature'; Expected = 'Yes' }
         @{ Field = 'SandboxSolutions'; Value = 3; Label = 'Sandbox solutions'; Expected = '3' }
         @{ Field = 'EventReceivers'; Value = 2; Label = 'Custom event receivers'; Expected = '2' }
+        @{ Field = 'IgnoredEventReceivers'; Value = 2; Label = 'Ignored event receivers'; Expected = '2' }
         @{ Field = 'CustomMasterPage'; Value = $true; Label = 'Custom master page'; Expected = 'Yes' }
         @{ Field = 'CustomizedPageCount'; Value = 4; Label = 'Customized pages'; Expected = '4' }
         @{ Field = 'AlternateCssUrlCount'; Value = 2; Label = 'Alternate CSS URL (webs)'; Expected = '2' }
@@ -111,6 +112,8 @@ Describe 'Get-SPSInventorySiteSignal' {
         @{ Field = 'SandboxSolutions'; Value = 0; Label = 'Sandbox solutions' }
         @{ Field = 'CustomMasterPage'; Value = 'False'; Label = 'Custom master page' }
         @{ Field = 'EventReceivers'; Value = $null; Label = 'Custom event receivers' }
+        @{ Field = 'IgnoredEventReceivers'; Value = 0; Label = 'Ignored event receivers' }
+        @{ Field = 'IgnoredEventReceivers'; Value = $null; Label = 'Ignored event receivers' }
         @{ Field = 'BrowserFileHandling'; Value = 'Strict'; Label = 'Browser file handling' }
         @{ Field = 'LargeListCount'; Value = '0'; Label = 'Large lists' }
         @{ Field = 'SiteLockState'; Value = 'Unlock'; Label = 'Site lock' }
@@ -284,6 +287,17 @@ Describe 'Get-SPSInventorySiteSignal' {
         $labels = @((Get-Signal -Record $record).Label)
 
         $labels | Should -Be @('Template compatibility', 'Site lock', 'Full-trust code', 'FBA configured', 'Publishing pages', 'Large lists', 'Site inventory incomplete')
+    }
+
+    It 'shows the ignored event receivers right after the ones that count, and gives them no examples' {
+        $record = New-RecordWith @{ SandboxSolutions = 1; EventReceivers = 2; EventReceiverExamples = 'Contoso.Intranet / Contoso.Intranet.ItemReceiver: 2 receiver(s) on 1 list(s)'; IgnoredEventReceivers = 9000; CustomMasterPage = $true }
+
+        $signal = @(Get-Signal -Record $record)
+
+        $signal.Label | Should -Be @('Sandbox solutions', 'Custom event receivers', 'Ignored event receivers', 'Custom master page')
+        $signal[1].Detail | Should -Match 'Contoso\.Intranet / '
+        $signal[2].Value | Should -Be '9000'
+        $signal[2].Detail | Should -Be ''
     }
 
     It 'lists the signals of the modern experience with the code and customization ones, before the identity ones' {

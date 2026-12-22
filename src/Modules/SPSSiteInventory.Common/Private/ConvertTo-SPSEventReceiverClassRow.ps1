@@ -7,7 +7,8 @@
         Returns one row for each assembly and class of a site collection, the largest first: the site
         collection, the assembly as it is registered and split (name, version, public key token), the
         class, the number of receivers, the number of lists, the event types and the first list where
-        the class is registered.
+        the class is registered. Ignored says that the operator ignores the assembly
+        (EventReceivers.IgnoreAssemblies): its receivers are listed, and the signal does not count them.
 
         When an index of the inspected packages is given, each row also says which solution ships the
         assembly. SolutionMatch is NotChecked when no index is given (no package was inspected), None
@@ -80,6 +81,7 @@
             SolutionMatch    = $solutionMatch
             FarmSolutionName = $farmSolutionName
             PackageName      = $packageName
+            Ignored          = [System.Boolean]$group.Ignored
         }
     }
 

@@ -58,10 +58,11 @@ BeforeAll {
     }
 
     function Get-Signal {
-        param ($Site, $Index = $null)
+        param ($Site, $Index = $null, [string[]]$Ignore = @())
         $warnings = @()
         $parameters = @{ Site = $Site }
         if ($null -ne $Index) { $parameters['SolutionAssemblyIndex'] = $Index }
+        if ($Ignore.Count -gt 0) { $parameters['IgnoredEventReceiverAssembly'] = $Ignore }
         $signals = Get-SPSSiteCustomization @parameters -WarningVariable warnings -WarningAction SilentlyContinue
         [PSCustomObject]@{ Signals = $signals; Warnings = @($warnings | ForEach-Object { [string]$_ }) }
     }
@@ -290,5 +291,193 @@ Describe 'Get-SPSSiteCustomization event receivers' {
         $row = @((Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @($list))))).Signals.EventReceiverClasses)
 
         $row[0].SiteUrl | Should -Be 'https://intranet.contoso.com/sites/team'
+    }
+}
+
+Describe 'Get-SPSSiteCustomization and the event receivers that the settings ignore' {
+    BeforeAll {
+        $script:Agent = 'TrendMicro.PortalProtect.hookWCUtility, Version=2.5.0.0, Culture=neutral, PublicKeyToken=3d25d8fff8a3665b'
+        $script:AgentClass = 'TrendMicro.PortalProtect.hookWCUtility.PPItemEventReceiver'
+        # One list with the receivers of an antivirus (two events) and one of the site's own code.
+        $script:NewListWithAgent = {
+            New-TestList -Receiver @(
+                (New-TestReceiver -Assembly $script:Agent -Class $script:AgentClass -Type 'ItemAdding')
+                (New-TestReceiver -Assembly $script:Agent -Class $script:AgentClass -Type 'ItemUpdating')
+                (New-TestReceiver)
+            )
+        }
+    }
+
+    It 'counts every custom receiver, and ignores none, when no assembly is named: the signal of the earlier versions' {
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((& $script:NewListWithAgent)))))
+
+        $result.Signals.EventReceivers | Should -Be 3
+        $result.Signals.IgnoredEventReceivers | Should -Be 0
+        @($result.Signals.EventReceiverClasses | Where-Object { $_.Ignored }) | Should -HaveCount 0
+    }
+
+    It 'does not count the receivers of an ignored assembly, counts them apart, and counts the others as before' {
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((& $script:NewListWithAgent))))) -Ignore @('TrendMicro.PortalProtect.*')
+
+        $result.Signals.EventReceivers | Should -Be 1
+        $result.Signals.IgnoredEventReceivers | Should -Be 2
+        $result.Signals.CustomizationInventoryComplete | Should -BeTrue
+        $result.Warnings | Should -HaveCount 0
+    }
+
+    It 'keeps the ignored receivers in the rows, marked Ignored, with their counts' {
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((& $script:NewListWithAgent))))) -Ignore @('TrendMicro.PortalProtect.*')
+
+        $row = @($result.Signals.EventReceiverClasses)
+        $row | Should -HaveCount 2
+        $agent = @($row | Where-Object { $_.Class -eq $script:AgentClass })[0]
+        $agent.Ignored | Should -BeTrue
+        $agent.ReceiverCount | Should -Be 2
+        $agent.EventTypes | Should -Be 'ItemAdding; ItemUpdating'
+        $agent.AssemblyName | Should -Be 'TrendMicro.PortalProtect.hookWCUtility'
+        @($row | Where-Object { $_.Class -eq 'Contoso.Intranet.ItemReceiver' })[0].Ignored | Should -BeFalse
+    }
+
+    It 'leaves the ignored receivers out of the examples, which describe the count' {
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((& $script:NewListWithAgent))))) -Ignore @('TrendMicro.PortalProtect.*')
+
+        $result.Signals.EventReceiverExamples | Should -Not -Match 'TrendMicro'
+        $result.Signals.EventReceiverExamples | Should -Match '^Contoso\.Intranet / Contoso\.Intranet\.ItemReceiver: 1 receiver\(s\) on 1 list\(s\)'
+    }
+
+    It 'counts nothing, and gives no example, when every receiver is ignored, and still lists them' {
+        $list = New-TestList -Receiver @((New-TestReceiver -Assembly $script:Agent -Class $script:AgentClass -Type 'ItemAdding'))
+
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @($list)))) -Ignore @('TrendMicro.PortalProtect.hookWCUtility')
+
+        $result.Signals.EventReceivers | Should -Be 0
+        $result.Signals.IgnoredEventReceivers | Should -Be 1
+        $result.Signals.EventReceiverExamples | Should -BeExactly ''
+        @($result.Signals.EventReceiverClasses) | Should -HaveCount 1
+    }
+
+    It 'ignores a receiver by the full name of its assembly, so that the version or the key can be pinned' {
+        $pinned = 'TrendMicro.PortalProtect.hookWCUtility, Version=2.5.0.0, *'
+        $other = 'TrendMicro.PortalProtect.hookWCUtility, Version=9.9.9.9, *'
+
+        (Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((& $script:NewListWithAgent))))) -Ignore @($pinned)).Signals.IgnoredEventReceivers | Should -Be 2
+        (Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((& $script:NewListWithAgent))))) -Ignore @($other)).Signals.IgnoredEventReceivers | Should -Be 0
+    }
+
+    It 'never ignores a Microsoft receiver, which is not counted in any case, and does not count it as ignored' {
+        $list = New-TestList -Receiver @((New-TestReceiver -Assembly $script:Native -Class 'Microsoft.SharePoint.Native'), (New-TestReceiver))
+
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @($list)))) -Ignore @('Microsoft.*')
+
+        $result.Signals.EventReceivers | Should -Be 1
+        $result.Signals.IgnoredEventReceivers | Should -Be 0
+    }
+
+    It 'keeps both counts exact when the detail cannot be built' {
+        Mock -ModuleName SPSSiteInventory.Common -CommandName Add-SPSEventReceiverClass -MockWith { throw 'The grouping failed.' }
+
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((& $script:NewListWithAgent))))) -Ignore @('TrendMicro.PortalProtect.*')
+
+        $result.Signals.EventReceivers | Should -Be 1
+        $result.Signals.IgnoredEventReceivers | Should -Be 2
+        @($result.Signals.EventReceiverClasses) | Should -HaveCount 0
+        $result.Warnings | Should -HaveCount 1
+    }
+
+    It 'rejects a pattern that is not valid before it reads the site collection' {
+        { Get-SPSSiteCustomization -Site (New-TestSite -Web @()) -IgnoredEventReceiverAssembly @('*') } | Should -Throw -ExpectedMessage '*a pattern made only of wildcards*'
+        { Get-SPSSiteCustomization -Site (New-TestSite -Web @()) -IgnoredEventReceiverAssembly @('Contoso.[') } | Should -Throw -ExpectedMessage '*which is not a valid pattern*'
+    }
+}
+
+Describe 'Get-SPSSiteCustomization and the receivers by assembly' {
+    BeforeAll {
+        $script:Agent = 'TrendMicro.PortalProtect.hookWCUtility, Version=2.5.0.0, Culture=neutral, PublicKeyToken=3d25d8fff8a3665b'
+        $script:AgentClass = 'TrendMicro.PortalProtect.hookWCUtility.PPItemEventReceiver'
+        # 205 classes of one assembly come first, then an antivirus that registers 1000 receivers of one class: its group is the 206th, past the 200 groups that the detail keeps.
+        $script:NewListPastTheCap = {
+            $receiver = @(1..205 | ForEach-Object { New-TestReceiver -Class ('Contoso.Intranet.C{0:000}' -f $_) }) + @(1..1000 | ForEach-Object { New-TestReceiver -Assembly $script:Agent -Class $script:AgentClass })
+            New-TestList -Receiver $receiver
+        }
+        $script:GetTotal = {
+            param ($Signals, $Name)
+            @($Signals.EventReceiverAssemblyTotals | Where-Object { $_.AssemblyName -eq $Name })[0]
+        }
+    }
+
+    It 'gives the receivers of each assembly, whatever the cap of the detail: the totals are the ones of the count' {
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((& $script:NewListPastTheCap)))))
+
+        @($result.Signals.EventReceiverClasses) | Should -HaveCount 200
+        $result.Signals.EventReceivers | Should -Be 1205
+        @($result.Signals.EventReceiverAssemblyTotals) | Should -HaveCount 2
+        (& $script:GetTotal $result.Signals 'Contoso.Intranet').ReceiverCount | Should -Be 205
+        (& $script:GetTotal $result.Signals 'TrendMicro.PortalProtect.hookWCUtility').ReceiverCount | Should -Be 1000
+    }
+
+    It 'gives the same totals when the detail cannot be built' {
+        Mock -ModuleName SPSSiteInventory.Common -CommandName Add-SPSEventReceiverClass -MockWith { throw 'The grouping failed.' }
+
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((& $script:NewListPastTheCap)))))
+
+        @($result.Signals.EventReceiverClasses) | Should -HaveCount 0
+        @($result.Signals.EventReceiverAssemblyTotals) | Should -HaveCount 2
+        (& $script:GetTotal $result.Signals 'TrendMicro.PortalProtect.hookWCUtility').ReceiverCount | Should -Be 1000
+    }
+
+    It 'splits the assembly, and gives the site collection and whether the settings ignore it, in each row' {
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((& $script:NewListPastTheCap))))) -Ignore @('TrendMicro.PortalProtect.*')
+
+        $agent = & $script:GetTotal $result.Signals 'TrendMicro.PortalProtect.hookWCUtility'
+        $agent.SiteUrl | Should -Be 'https://intranet.contoso.com/sites/team'
+        $agent.PublicKeyToken | Should -Be '3d25d8fff8a3665b'
+        $agent.ReceiverCount | Should -Be 1000
+        $agent.Ignored | Should -BeTrue
+        $agent.Ignored | Should -BeOfType [System.Boolean]
+        $contoso = & $script:GetTotal $result.Signals 'Contoso.Intranet'
+        $contoso.PublicKeyToken | Should -Be '0123456789abcdef'
+        $contoso.Ignored | Should -BeFalse
+        $result.Signals.EventReceivers | Should -Be 205
+        $result.Signals.IgnoredEventReceivers | Should -Be 1000
+    }
+
+    It 'adds up, over the assemblies, to the receivers that are counted and the ones that are ignored, over all the lists' {
+        $first = New-TestList -Title 'First' -Url '/sites/team/Lists/First' -Receiver @((New-TestReceiver), (New-TestReceiver -Type 'ItemUpdated'), (New-TestReceiver -Assembly $script:Agent -Class $script:AgentClass))
+        $second = New-TestList -Title 'Second' -Url '/sites/team/Lists/Second' -Receiver @((New-TestReceiver), (New-TestReceiver -Assembly $script:Agent -Class $script:AgentClass))
+
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @($first, $second)))) -Ignore @('TrendMicro.PortalProtect.*')
+
+        (@($result.Signals.EventReceiverAssemblyTotals) | Measure-Object -Property ReceiverCount -Sum).Sum | Should -Be ($result.Signals.EventReceivers + $result.Signals.IgnoredEventReceivers)
+        (& $script:GetTotal $result.Signals 'Contoso.Intranet').ReceiverCount | Should -Be 3
+        (& $script:GetTotal $result.Signals 'TrendMicro.PortalProtect.hookWCUtility').ReceiverCount | Should -Be 2
+    }
+
+    It 'gives no total when no receiver is custom, as it gives no row' -ForEach @(
+        @{ Kind = 'none' }
+        @{ Kind = 'microsoft' }
+        @{ Kind = 'unknown' }
+    ) {
+        $receiver = switch ($Kind) {
+            'none' { @() }
+            'microsoft' { @((New-TestReceiver -Assembly $script:Native -Class 'Microsoft.SharePoint.Native')) }
+            'unknown' { @((New-TestReceiver -Assembly '' -Class 'Remote')) }
+        }
+
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @((New-TestList -Receiver $receiver)))))
+
+        @($result.Signals.EventReceiverAssemblyTotals) | Should -HaveCount 0
+    }
+
+    It 'keeps the versions of an assembly apart in the totals of a site collection, to be grouped by name and key afterwards' {
+        $list = New-TestList -Receiver @(
+            (New-TestReceiver -Assembly 'Contoso.Agent, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0123456789abcdef' -Class 'A')
+            (New-TestReceiver -Assembly 'Contoso.Agent, Version=2.0.0.0, Culture=neutral, PublicKeyToken=0123456789abcdef' -Class 'A')
+            (New-TestReceiver -Assembly 'contoso.agent, Version=2.0.0.0, Culture=neutral, PublicKeyToken=0123456789abcdef' -Class 'B')
+        )
+
+        $result = Get-Signal -Site (New-TestSite -Web @((New-TestWeb -List @($list))))
+
+        @($result.Signals.EventReceiverAssemblyTotals | Sort-Object -Property ReceiverCount | ForEach-Object { $_.ReceiverCount }) | Should -Be @(1, 2)
+        @($result.Signals.EventReceiverAssemblyTotals | ForEach-Object { $_.AssemblyName } | Sort-Object -Unique) | Should -HaveCount 1
     }
 }

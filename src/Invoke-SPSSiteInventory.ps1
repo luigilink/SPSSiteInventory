@@ -137,6 +137,20 @@ try {
         }
     }
 
+    $eventReceiverSettings = if ($settings.ContainsKey('EventReceivers')) {
+        $settings.EventReceivers
+    }
+    else {
+        @{}
+    }
+    $eventReceiverOption = & $commonModule {
+        param ($EventReceiverSettings)
+        Get-SPSEventReceiverOption -Settings $EventReceiverSettings
+    } $eventReceiverSettings
+    if ($eventReceiverOption.IgnoreAssemblies.Count -gt 0) {
+        Add-SPSInventoryEvent -Message ("Ignored event receivers (EventReceivers.IgnoreAssemblies): {0}. The receivers of these assemblies are not counted in EventReceivers and not in the score; the event receivers report lists them as ignored." -f ($eventReceiverOption.IgnoreAssemblies -join ', ')) -Level Information
+    }
+
     # The folder is created now, so that one that cannot be created stops the run before the scan and not when the reports are written.
     $outputFolder = & $commonModule {
         param ($Folder, $Root)
@@ -312,14 +326,14 @@ try {
         @{}
     }
     $assessment = & $commonModule {
-        param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $Scoring, $LargeContentThresholds, $PermissionLevels, $SharePointAlertSettings, $TargetMode, $SolutionPackage, $ExcludedCollector)
+        param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $Scoring, $LargeContentThresholds, $PermissionLevels, $SharePointAlertSettings, $TargetMode, $SolutionPackage, $ExcludedCollector, $IgnoredEventReceiverAssembly)
         # With inspected packages, each custom event receiver is matched to the solution that ships its assembly; without, the rows say that it was not checked.
         $solutionAssemblyIndex = $null
         if (@($SolutionPackage).Count -gt 0) {
             $solutionAssemblyIndex = Get-SPSSolutionAssemblyIndex -SolutionPackages $SolutionPackage
         }
-        Invoke-SPSiteAssessment -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -Scoring $Scoring -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -ExcludedCollector $ExcludedCollector -SolutionAssemblyIndex $solutionAssemblyIndex -TargetMode $TargetMode
-    } $inventory $customFeatureId $fullTrustFeatureId $settings.Scoring $largeContentThresholds $permissionLevels $sharePointAlertSettings $targetMode $solutionPackages $collectorOption.Exclude
+        Invoke-SPSiteAssessment -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -Scoring $Scoring -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings         -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -SolutionAssemblyIndex $solutionAssemblyIndex -TargetMode $TargetMode
+    } $inventory $customFeatureId $fullTrustFeatureId $settings.Scoring $largeContentThresholds $permissionLevels $sharePointAlertSettings $targetMode $solutionPackages $collectorOption.Exclude $eventReceiverOption.IgnoreAssemblies
     & $endPhase 'Collecting the customization signals' ('{0} site collection(s)' -f @($assessment.SiteDuration).Count)
     $scored = @($assessment.Inventory)
     $contentTypes = @($assessment.ContentTypes)
@@ -327,6 +341,15 @@ try {
     $externalLists = @($assessment.ExternalLists)
     $sharePointAlerts = @($assessment.SharePointAlerts)
     $eventReceiverClasses = @($assessment.EventReceiverClasses)
+    # One assembly (an antivirus, a backup agent) can make most of the receivers of a farm and decide the score of the signal.
+    # It is read from the totals by assembly, which the cap of the detail rows (200 groups for each site collection) does not change.
+    $dominantReceiver = & $commonModule {
+        param ($Row)
+        Get-SPSEventReceiverDominance -Row $Row
+    } @($assessment.EventReceiverAssemblyTotals)
+    if ($null -ne $dominantReceiver) {
+        Add-SPSInventoryEvent -Message ("One assembly, {0}, makes {1} of the {2} event receivers found ({3}%), on {4} site collection(s). The EventReceivers signal counts them, so the score of a site collection can say how many lists it has and not how much custom code. If it is an antivirus, a backup agent or another agent that is not business code, name it in EventReceivers.IgnoreAssemblies of the settings (for example '{0}'): its receivers are then left out of the score, and they stay in the event receivers report." -f $dominantReceiver.AssemblyName, $dominantReceiver.ReceiverCount, $dominantReceiver.TotalReceiverCount, $dominantReceiver.Percent.ToString([System.Globalization.CultureInfo]::InvariantCulture), $dominantReceiver.SiteCount) -Level Warning
+    }
     $workflowAssociations = @($assessment.WorkflowAssociations)
     if ($targetMode -eq 'SharePointOnline' -and
         @($scored | Where-Object { $_.HasNoAccessLock }).Count -gt 0 -and
