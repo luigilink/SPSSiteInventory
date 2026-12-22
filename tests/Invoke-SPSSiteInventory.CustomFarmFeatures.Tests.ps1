@@ -27,7 +27,7 @@ Describe 'Invoke-SPSSiteInventory.ps1 and the custom farm features' {
 
         $call | Should -HaveCount 1
         $call[0].Extent.Text | Should -Be 'Get-SPSCustomFeatureCatalog -SolutionMap $SolutionMap -SolutionPackages $SolutionPackage'
-        $script:Text | Should -Match '\$customFeatureCatalog = Get-SPSCustomFeatureCatalog -SolutionMap \$SolutionMap -SolutionPackages \$SolutionPackage'
+        $script:Text | Should -Match '\$customFeatureCatalog = & \$commonModule \{\s+param \(\$SolutionMap, \$SolutionPackage\)\s+Get-SPSCustomFeatureCatalog -SolutionMap \$SolutionMap -SolutionPackages \$SolutionPackage\s+\} @\(\$solutionMap\) \$solutionPackages'
     }
 
     It 'reads the packages before it builds the catalog, which they fill, and builds it before the assessment that uses it' {
@@ -37,13 +37,13 @@ Describe 'Invoke-SPSSiteInventory.ps1 and the custom farm features' {
         $catalog | Should -BeLessThan $script:Text.IndexOf('Invoke-SPSiteAssessment -Inventory')
     }
 
-    It 'gives the farm map to the block that builds the catalog, and the catalog to the assessment' {
+    It 'gives the catalog to the block of the assessment, which gives it to the assessment' {
         $call = @(Get-CommandText -Name 'Invoke-SPSiteAssessment')
 
         $call | Should -HaveCount 1
-        $call[0].Extent.Text | Should -Match '-CustomFeatureCatalog \$customFeatureCatalog$'
-        $script:Text | Should -Match 'param \(\$Inventory, [^)]*\$IgnoredEventReceiverAssembly, \$SolutionMap\)'
-        $script:Text | Should -Match '\$eventReceiverOption\.IgnoreAssemblies @\(\$solutionMap\)\r?\n'
+        $call[0].Extent.Text | Should -Match '-CustomFeatureCatalog \$CustomFeatureCatalog$'
+        $script:Text | Should -Match 'param \(\$Inventory, [^)]*\$IgnoredEventReceiverAssembly, \$CustomFeatureCatalog\)'
+        $script:Text | Should -Match '\$eventReceiverOption\.IgnoreAssemblies \$customFeatureCatalog\r?\n'
     }
 
     It 'gives the custom farm feature rows of the assessment to the export, before the splat of the packages' {

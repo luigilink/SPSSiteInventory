@@ -24,6 +24,7 @@
         'Get-SPSSecureStoreApplication'
         'Get-SPSWebApplicationAuthentication'
         'Get-SPSWebApplicationPolicy'
+        'Get-SPSWebInventory'
         'Get-SPSSiteCustomization'
         'Get-SPSSiteInventory'
         'Get-SPSSolutionPackageInfo'

@@ -39,6 +39,9 @@
         activates, for each scope, with the number of webs for a feature of Web scope) add
         `*-custom-farm-features-*`, as CSV and JSON too, and a Custom farm features section to the HTML report.
 
+        Web rows (one for each web of each site collection, from Invoke-SPSWebReport) add `*-webs-*`, as CSV
+        and JSON, and nothing to the HTML report, which stays light.
+
         Solution package rows (from Get-SPSSolutionPackageInfo, on the packages saved from the farm)
         add the `*-solution-packages-*` and `*-solution-assemblies-*` CSV files and the
         `*-solution-packages-*` JSON file, which Export-SPSSolutionPackageReport writes, and a
@@ -158,6 +161,15 @@
         that ships it, whether that solution is full-trust code, the number of activations (the webs, for a feature
         of Web scope) and the first web. When supplied, adds a Custom farm features HTML section (when there is at
         least one row) and dedicated -custom-farm-features CSV/JSON files, including valid empty reports.
+
+        .PARAMETER Webs
+        Optional web rows, from the Webs of Invoke-SPSWebReport (see Get-SPSWebInventory): one row for each web of
+        each site collection, with its URL, its title, its depth and its parent, its template and language,
+        whether it has unique permissions, the date of its last item, its lists and libraries, and the custom
+        farm features that it activates. When supplied, writes the -webs CSV and JSON files, including valid empty
+        reports, and the manifest lists them (Files.WebsCsv and Files.WebsJson) and counts the rows
+        (Summary.WebCount). The HTML report is not changed. Without it, no web file is written and the manifest has
+        $null for the three.
 
         .PARAMETER Timing
         Optional durations of the scan, from the orchestrator: StartedAt, ScanSeconds (from the start of the
@@ -334,7 +346,12 @@
         [Parameter()]
         [AllowEmptyCollection()]
         [System.Object[]]
-        $CustomFarmFeatures = @()
+        $CustomFarmFeatures = @(),
+
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [System.Object[]]
+        $Webs = @()
     )
 
     # Fail before any file is written when the mode is not one of the two.
@@ -776,6 +793,29 @@
             Set-Content -Path $customFarmFeatureJsonPath -Encoding UTF8
     }
 
+    $webCsvPath = $null
+    $webJsonPath = $null
+    if ($PSBoundParameters.ContainsKey('Webs')) {
+        $webCsvPath = Join-Path -Path $OutputFolder -ChildPath ('{0}-webs-{1}.csv' -f $BaseName, $timestamp)
+        $webJsonPath = Join-Path -Path $OutputFolder -ChildPath ('{0}-webs-{1}.json' -f $BaseName, $timestamp)
+        $webColumns = @(
+            'SiteUrl', 'WebUrl', 'Title', 'RelativeUrl', 'Depth', 'ParentWebUrl', 'IsAppWeb', 'Template',
+            'TemplateLanguageLcid', 'TemplateLanguageTag', 'HasUniquePermissions', 'LastModified', 'ListCount',
+            'LibraryCount', 'CustomFarmFeatureCount', 'CustomFarmFeatureSolutions', 'CustomFarmFeatureNames',
+            'ScanSeconds', 'WebInventoryComplete', 'WebInventoryWarnings'
+        )
+        if ($Webs.Count -gt 0) {
+            $Webs | Select-Object -Property $webColumns |
+                ConvertTo-SPSCsvSafeRecord |
+                Export-Csv -Path $webCsvPath -NoTypeInformation -Encoding UTF8
+        }
+        else {
+            Set-Content -Path $webCsvPath -Value ('"' + ($webColumns -join '","') + '"') -Encoding UTF8
+        }
+        ConvertTo-Json -InputObject @($Webs) -Depth 6 |
+            Set-Content -Path $webJsonPath -Encoding UTF8
+    }
+
     $solutionPackageCsvPath = $null
     $solutionAssemblyCsvPath = $null
     $solutionPackageJsonPath = $null
@@ -833,6 +873,7 @@
             ProfileInventoryComplete = if ($PSBoundParameters.ContainsKey('ProfilePropertyMappings')) { $ProfileInventoryComplete } else { $null }
             SolutionPackageCount = if ($solutionPackageRecords.Count -gt 0) { $solutionPackageRecords.Count } else { $null }
             SolutionPackageIssueCount = if ($solutionPackageRecords.Count -gt 0) { @($solutionPackageRecords | Where-Object { [string]$_.Status -ne 'Inspected' }).Count } else { $null }
+            WebCount = if ($PSBoundParameters.ContainsKey('Webs')) { @($Webs).Count } else { $null }
         }
         Timing = $Timing
         Files = [PSCustomObject]@{
@@ -871,6 +912,8 @@
             WorkflowAssociationsJson = $workflowAssociationJsonPath
             CustomFarmFeaturesCsv = $customFarmFeatureCsvPath
             CustomFarmFeaturesJson = $customFarmFeatureJsonPath
+            WebsCsv = $webCsvPath
+            WebsJson = $webJsonPath
             SolutionsJson = if ($SolutionJsonPath) { $SolutionJsonPath } else { $null }
             SolutionPackagesCsv = $solutionPackageCsvPath
             SolutionAssembliesCsv = $solutionAssemblyCsvPath
@@ -916,6 +959,8 @@
         WorkflowAssociationsJsonPath = $workflowAssociationJsonPath
         CustomFarmFeaturesCsvPath = $customFarmFeatureCsvPath
         CustomFarmFeaturesJsonPath = $customFarmFeatureJsonPath
+        WebsCsvPath = $webCsvPath
+        WebsJsonPath = $webJsonPath
         SolutionPackagesCsvPath = $solutionPackageCsvPath
         SolutionAssembliesCsvPath = $solutionAssemblyCsvPath
         SolutionPackagesJsonPath = $solutionPackageJsonPath

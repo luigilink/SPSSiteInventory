@@ -19,6 +19,7 @@ and adjust it. No client-specific value ships in the repository.
 | `LargeContentThresholds` | hashtable | Thresholds for large-content parity signals (large site/list/view, checked-out files, file versions). Optional; defaults apply when omitted. |
 | `Collectors` | hashtable | Optional. `Exclude`: the signals whose collection is skipped to speed up the scan of a very large farm (see [Collectors](#collectors-section)). Nothing is skipped by default. |
 | `EventReceivers` | hashtable | Optional. `IgnoreAssemblies`: the assemblies, as names or wildcard patterns, whose event receivers are left out of the `EventReceivers` signal and of the score, such as an antivirus or a backup agent (see [EventReceivers](#eventreceivers-section)). Nothing is ignored by default. |
+| `WebReport` | hashtable | Optional. `Enabled`: turns on the web report, one row for each web of every site collection, in the `*-webs-*` CSV and JSON files (see [WebReport](#webreport-section)). Off by default. |
 | `TemplateParity` | hashtable | Template compatibility and language rules (supported/unsupported/review mapping, optional language allow-list). Optional; built-in defaults apply when omitted. |
 | `PermissionLevels` | hashtable | Permission-level names SharePoint provisions, used to tell custom permission levels apart (`BuiltInNames`, added to the built-in English names). Optional. |
 | `Scope` | hashtable | Which site collections are scanned (`IncludePersonalSites` and `IncludeSiteMasters`, both default `$false`). Optional. |
@@ -1014,6 +1015,35 @@ from the rows of the event receivers report, which keep at most 200 assemblies a
 site collection, so a site collection with many classes does not change it. The scan still counts the
 assembly: only the operator can tell an antivirus from code that has to be remediated. Remove a name
 from the list to count its receivers again.
+
+## WebReport section
+
+```powershell
+WebReport = @{
+    # Write one row for each web of every site collection (default $false)
+    Enabled = $true
+}
+```
+
+The inventory has one row for each site collection, and a subsite only shows as `SubsiteCount`,
+`MaxSubsiteDepth` and up to five `SubsiteExamples`. Microsoft recommends a flat architecture, where
+every subsite of the source becomes a site of its own in SharePoint Online, so the mapping between
+the source and the destination needs one row for each web. `WebReport.Enabled` turns on the web
+report, which has that row. The section is optional, and without it, or with `Enabled = $false`, the
+scan reads the webs once and writes no web file, as in the earlier versions.
+
+When the report is on, the scan reads the webs of every site collection a second time, in a phase of
+its own (*Reading the webs*) that follows the collection of the signals, and the report folder gets
+the `*-webs-*` CSV and JSON files (see [Usage](Usage#output-files)). The webs are read again, with
+their lists and their features, so the scan takes longer on a farm with many webs. The log says how
+long each site collection took and gives the number of webs, then the average time of a web and the
+three slowest ones; the time of each web is in its row (`ScanSeconds`). The report is not in the HTML
+report, to keep it light, and the size of a web is not read: it would have to be added up from the
+files of its lists, which is costly. The size of each site collection is in the inventory.
+
+`Enabled` must be `$true` or `$false`. Anything else, such as the string `'false'`, is rejected when the
+settings file is loaded, before any site collection is read, and so is a setting other than `Enabled`: a
+misspelled one, such as `Enable`, would otherwise leave the report off, and nobody would know.
 
 ## MigrationWaves section
 

@@ -15,7 +15,7 @@
         The rows are in order of solution, then of title (or of name when there is no title), then of id, so that
         the rows of a solution come together.
 
-        Private because it is an implementation detail of Get-SPSSiteCustomization.
+        Private because it is an implementation detail of Get-SPSSiteCustomization and Get-SPSWebInventory.
 
         .PARAMETER Table
         The entries of the site collection (from Add-SPSCustomFeatureActivation).

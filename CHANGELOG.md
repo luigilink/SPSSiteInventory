@@ -44,6 +44,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the id, name, title and scope of the features of each solution), or the one of the inspected package when the
   farm gives none. The score and the two flags do not change. The features of every web are now read also once both
   flags are raised, because they are listed: the collections of features of the webs were already read. (#163)
+- A new optional `WebReport` section of the settings, with `Enabled` (default `$false`), turns on the web report: one
+  row for each web of every site collection, the root web included, so that a migration that gives every subsite a site
+  of its own has the list of the sites to create. The scan reads the webs a second time, in a phase of its own after the
+  collection of the signals (the new `Get-SPSWebInventory` reads the webs of one site collection), and the new
+  `*-webs-*` CSV and JSON files give, for each web, its URL and title, its depth, its relative URL and its parent, its
+  template and language, whether it has unique permissions, the date of its last item, its lists and libraries, the
+  custom farm features that it activates (see #163) and the time that it took to read it. A value that cannot be read
+  is empty and the row is marked partial, never 0. The manifest lists the files and has `Summary.WebCount`; the log
+  gives the time of each site collection and the slowest webs, and warns for a site collection whose rows do not match
+  its `SubWebCount`. The HTML report is not changed, and the size of a web is not read. The value must be `$true` or
+  `$false`, and a setting other than `Enabled` is rejected when the settings are loaded. Without the section nothing
+  changes: no web file is written and the webs are read once. (#164)
 
 ### Changed
 

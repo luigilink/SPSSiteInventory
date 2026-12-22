@@ -10,7 +10,7 @@
         The entries are keyed by scope and feature id, without regard to case, and the rows of the report are made
         from them (see ConvertTo-SPSCustomFeatureRow).
 
-        Private because it is an implementation detail of Get-SPSSiteCustomization.
+        Private because it is an implementation detail of Get-SPSSiteCustomization and Get-SPSWebInventory.
 
         .PARAMETER Table
         The entries of the site collection, as a dictionary that is created for it.
