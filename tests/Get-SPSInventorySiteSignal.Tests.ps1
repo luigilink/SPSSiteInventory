@@ -344,6 +344,7 @@ Describe 'Get-SPSInventorySiteSignal' {
 
 Describe 'Get-SPSInventorySiteSignal and the counts that are lower bounds' {
     It 'shows <Field> as "at least" its number when its scan reached its cap' -ForEach @(
+        @{ Field = 'CheckedOutFileCount'; Label = 'Checked-out files' }
         @{ Field = 'FileVersionCount'; Label = 'High-version files' }
         @{ Field = 'PublishingPageLayoutCount'; Label = 'Page layouts in use' }
         @{ Field = 'ScriptWebPartCount'; Label = 'Script web parts' }

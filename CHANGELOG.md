@@ -57,6 +57,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warns for a site collection whose rows do not match its `SubWebCount`. The HTML report is not changed, and the size
   of a web is not read. The value must be `$true` or `$false`, and a setting other than `Enabled` is rejected when the
   settings are loaded. Without the section nothing changes: no web file is written and the webs are read once. (#164)
+- A new `MaxItemsForCheckedOutFileScanPerLibrary` setting of `LargeContentThresholds` (2000 by default) caps the
+  checked-out files that `CheckedOutFileCount` reads in each document library, so that the time spent on a library that
+  has a lot of them is bounded, as it already was for the scans of the file versions, the Excel and HTML files, the audience
+  targeting and the notebooks. The files that SharePoint lists as checked out and the files that a query finds are kept
+  together, each file once, up to the cap. A library that has more leaves the count a lower bound: `CheckedOutFileCount`
+  is named in `LowerBoundSignals` (first in the list), the example of that library says `at least`, a warning says where
+  the scan stopped and which setting to raise, and the site collection stays complete. A library that has more than 2000
+  checked-out files, whose count was exact, now gives a lower bound: raise the setting to count them all. The reports of
+  a farm that has fewer checked-out files than the cap in every library do not change. (#157)
 
 ### Changed
 

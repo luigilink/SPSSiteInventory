@@ -153,6 +153,13 @@
         A web whose URL cannot be placed below the site collection marks the collection
         partial.
 
+        CheckedOutFileCount counts the checked-out files of the document libraries (the files that the list
+        gives as checked out, and those that a query finds), and CheckedOutFileExamples lists up to five of
+        the libraries with their number. At most MaxItemsForCheckedOutFileScanPerLibrary files are read in
+        each library, so that the time spent on a library that has a lot of them is bounded: a library that
+        has more leaves the count a lower bound (see LowerBoundSignals), its example says "at least", and a
+        warning says where the scan stopped.
+
         LargeExcelFileCount counts the Excel workbooks (.xlsx) in document libraries that are at
         least LargeExcelFileSizeMB large (10 MB by default): SharePoint Online does not open a
         workbook above that size in the browser, it asks the user to open it in Excel. The workbooks
@@ -214,7 +221,7 @@
         A scan that stops at its cap (the MaxItemsFor settings of LargeContentThresholds) did not
         fail: it read what it was allowed to read. Its count is a lower bound, a warning says where
         the scan stopped, and the collection stays complete. LowerBoundSignals names the signals
-        whose count is a lower bound (FileVersionCount, PublishingPageLayoutCount,
+        whose count is a lower bound (CheckedOutFileCount, FileVersionCount, PublishingPageLayoutCount,
         ScriptWebPartCount, HtmlFileCount, LargeExcelFileCount, AudienceTargetedListCount,
         AudienceTargetedItemCount and SiteNotebookCount), in that order and separated by a
         semicolon, or is empty. A scan that cannot read still marks the collection partial, and
@@ -255,8 +262,10 @@
         Optional thresholds for large-content parity signals:
         LargeListItemCount, LargeListViewRowLimit, CheckedOutFileCount,
         FileVersionCount, and MaxItemsForVersionScanPerLibrary. Also reads
-        MaxItemsForPublishingPageScanPerLibrary, which caps how many pages per Pages
-        library are read to count page layouts, and MaxItemsForHtmlFileScanPerLibrary,
+        MaxItemsForCheckedOutFileScanPerLibrary, which caps how many checked-out files are read
+        per document library (2000 by default), MaxItemsForPublishingPageScanPerLibrary, which
+        caps how many pages per Pages library are read to count page layouts, and
+        MaxItemsForHtmlFileScanPerLibrary,
         which caps how many .htm and .html files are counted per library,
         LargeExcelFileSizeMB (10 by default), the size from which a workbook is large,
         MaxItemsForExcelFileScanPerLibrary, which caps how many workbooks are checked per library, and
@@ -522,6 +531,7 @@
     $checkedOutFileThreshold = [int](Get-SPSNumericThreshold -Thresholds $LargeContentThresholds -Name 'CheckedOutFileCount' -DefaultValue 1 -MinimumValue 1)
     $fileVersionThreshold = [int](Get-SPSNumericThreshold -Thresholds $LargeContentThresholds -Name 'FileVersionCount' -DefaultValue 50 -MinimumValue 1)
     $maxItemsForVersionScan = [int](Get-SPSNumericThreshold -Thresholds $LargeContentThresholds -Name 'MaxItemsForVersionScanPerLibrary' -DefaultValue 2000 -MinimumValue 1)
+    $maxCheckedOutFileScan = [int](Get-SPSNumericThreshold -Thresholds $LargeContentThresholds -Name 'MaxItemsForCheckedOutFileScanPerLibrary' -DefaultValue 2000 -MinimumValue 1)
     $maxPublishingPageScan = [int](Get-SPSNumericThreshold -Thresholds $LargeContentThresholds -Name 'MaxItemsForPublishingPageScanPerLibrary' -DefaultValue 2000 -MinimumValue 1)
     $maxWebPartPageScan = [int](Get-SPSNumericThreshold -Thresholds $LargeContentThresholds -Name 'MaxItemsForWebPartScanPerLibrary' -DefaultValue 200 -MinimumValue 1)
     # Well-known SharePoint Server IDs: Publishing Infrastructure (site feature),
@@ -610,6 +620,19 @@
             if ($null -ne $FallbackObject.PSObject.Properties['Name'] -and $FallbackObject.Name) { return [string]$FallbackObject.Name }
         }
         return $null
+    }
+    # Keeps a checked-out file of a library, up to the cap. A file that is kept already is not counted twice (the CheckedOutFiles of
+    # the list and the query find the same files), and a new file that the cap leaves out gives $false.
+    $addCheckedOutFile = {
+        param([System.Collections.Generic.HashSet[string]]$Key, [string]$FileKey, [int]$Cap)
+        if ([string]::IsNullOrWhiteSpace($FileKey) -or $Key.Contains($FileKey)) {
+            return $true
+        }
+        if ($Key.Count -ge $Cap) {
+            return $false
+        }
+        [void]$Key.Add($FileKey)
+        return $true
     }
 
     try {
@@ -1205,17 +1228,19 @@
                         $isDocumentLibrary = [string]$list.BaseTemplate -eq '101' -or
                             ($null -ne $list.PSObject.Properties['BaseType'] -and [string]$list.BaseType -eq 'DocumentLibrary')
                         $libraryCheckedOutKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                        # A library that has more checked-out files than the cap leaves the count a lower bound.
+                        $hasUnscannedCheckedOut = $false
                         try {
                             if (-not $skipCheckedOutFile -and $null -ne $list.PSObject.Properties['CheckedOutFiles'] -and $null -ne $list.CheckedOutFiles) {
                                 foreach ($checkedOutFile in @($list.CheckedOutFiles)) {
-                                    $fileKey = & $getFileIdentity $checkedOutFile $null
-                                    if (-not [string]::IsNullOrWhiteSpace($fileKey)) {
-                                        [void]$libraryCheckedOutKeys.Add($fileKey)
+                                    if (-not (& $addCheckedOutFile $libraryCheckedOutKeys (& $getFileIdentity $checkedOutFile $null) $maxCheckedOutFileScan)) {
+                                        $hasUnscannedCheckedOut = $true
+                                        break
                                     }
                                 }
                             }
 
-                            if (-not $skipCheckedOutFile -and $isDocumentLibrary -and $null -ne $list.PSObject.Methods['GetItems']) {
+                            if (-not $skipCheckedOutFile -and -not $hasUnscannedCheckedOut -and $isDocumentLibrary -and $null -ne $list.PSObject.Methods['GetItems']) {
                                 $checkoutQuery = & $newPagedQuery -RowLimit 200 -QueryText '<Where><IsNotNull><FieldRef Name="CheckoutUser" /></IsNotNull></Where>'
                                 $checkoutPosition = $null
                                 do {
@@ -1223,15 +1248,18 @@
                                     $checkoutBatch = $list.GetItems($checkoutQuery)
                                     foreach ($checkedOutItem in (& $getBatchItems $checkoutBatch)) {
                                         $itemFile = if ($null -ne $checkedOutItem.PSObject.Properties['File']) { $checkedOutItem.File } else { $null }
-                                        $fileKey = & $getFileIdentity $itemFile $checkedOutItem
-                                        if (-not [string]::IsNullOrWhiteSpace($fileKey)) {
-                                            [void]$libraryCheckedOutKeys.Add($fileKey)
+                                        if (-not (& $addCheckedOutFile $libraryCheckedOutKeys (& $getFileIdentity $itemFile $checkedOutItem) $maxCheckedOutFileScan)) {
+                                            $hasUnscannedCheckedOut = $true
+                                            break
                                         }
                                     }
                                     $checkoutPosition = & $getBatchPosition $checkoutBatch
-                                } while ($null -ne $checkoutPosition)
+                                    if ($libraryCheckedOutKeys.Count -ge $maxCheckedOutFileScan -and $null -ne $checkoutPosition) {
+                                        $hasUnscannedCheckedOut = $true
+                                    }
+                                } while ($null -ne $checkoutPosition -and -not $hasUnscannedCheckedOut)
                             }
-                            elseif (-not $skipCheckedOutFile -and $isDocumentLibrary -and $null -ne $list.PSObject.Properties['Items'] -and $null -ne $list.Items) {
+                            elseif (-not $skipCheckedOutFile -and -not $hasUnscannedCheckedOut -and $isDocumentLibrary -and $null -ne $list.PSObject.Properties['Items'] -and $null -ne $list.Items) {
                                 foreach ($checkedOutItem in @($list.Items)) {
                                     $itemFile = if ($null -ne $checkedOutItem.PSObject.Properties['File']) { $checkedOutItem.File } else { $null }
                                     if ($null -eq $itemFile) { continue }
@@ -1253,11 +1281,9 @@
                                         $isCheckedOut = $true
                                     }
 
-                                    if ($isCheckedOut) {
-                                        $fileKey = & $getFileIdentity $itemFile $checkedOutItem
-                                        if (-not [string]::IsNullOrWhiteSpace($fileKey)) {
-                                            [void]$libraryCheckedOutKeys.Add($fileKey)
-                                        }
+                                    if ($isCheckedOut -and -not (& $addCheckedOutFile $libraryCheckedOutKeys (& $getFileIdentity $itemFile $checkedOutItem) $maxCheckedOutFileScan)) {
+                                        $hasUnscannedCheckedOut = $true
+                                        break
                                     }
                                 }
                             }
@@ -1271,8 +1297,13 @@
                             $checkedOutFilesCount = $libraryCheckedOutKeys.Count
                             $signals.CheckedOutFileCount += $checkedOutFilesCount
                             if ($checkedOutFilesCount -ge $checkedOutFileThreshold -and $checkedOutFileExamples.Count -lt 5) {
-                                $checkedOutFileExamples.Add(('{0} ({1})' -f $listTitle, $checkedOutFilesCount))
+                                $checkedOutFileFormat = if ($hasUnscannedCheckedOut) { '{0} (at least {1})' } else { '{0} ({1})' }
+                                $checkedOutFileExamples.Add(($checkedOutFileFormat -f $listTitle, $checkedOutFilesCount))
                             }
+                        }
+                        if ($hasUnscannedCheckedOut) {
+                            [void]$lowerBoundSignal.Add('CheckedOutFileCount')
+                            Write-Warning -Message "Checked-out file scan stopped on '$listTitle' in web '$($web.Url)' after $maxCheckedOutFileScan file(s). Increase LargeContentThresholds.MaxItemsForCheckedOutFileScanPerLibrary to count more files; the count is a lower bound."
                         }
 
                         try {
@@ -2061,7 +2092,7 @@
     ) -join '; '
     # The names come in a fixed order, so that two runs of the same farm give the same text.
     $signals.LowerBoundSignals = @(
-        'FileVersionCount', 'PublishingPageLayoutCount', 'ScriptWebPartCount', 'HtmlFileCount', 'LargeExcelFileCount',
+        'CheckedOutFileCount', 'FileVersionCount', 'PublishingPageLayoutCount', 'ScriptWebPartCount', 'HtmlFileCount', 'LargeExcelFileCount',
         'AudienceTargetedListCount', 'AudienceTargetedItemCount', 'SiteNotebookCount' |
             Where-Object { $lowerBoundSignal.Contains($_) }
     ) -join '; '
