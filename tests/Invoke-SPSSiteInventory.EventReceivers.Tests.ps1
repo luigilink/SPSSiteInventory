@@ -60,8 +60,8 @@ Describe 'Invoke-SPSSiteInventory.ps1 and the event receivers' {
 
         $call | Should -HaveCount 1
         $call[0].Extent.Text | Should -Match '-SolutionAssemblyIndex \$solutionAssemblyIndex -TargetMode \$TargetMode$'
-        $script:Text | Should -Match 'param \(\$Inventory, \$CustomFeatureId, \$FullTrustFeatureId, \$Scoring, \$LargeContentThresholds, \$PermissionLevels, \$SharePointAlertSettings, \$TargetMode, \$SolutionPackage, \$ExcludedCollector\)'
-        $script:Text | Should -Match '\} \$inventory \$customFeatureId \$fullTrustFeatureId \$settings\.Scoring \$largeContentThresholds \$permissionLevels \$sharePointAlertSettings \$targetMode \$solutionPackages \$collectorOption\.Exclude\r?\n'
+        $script:Text | Should -Match 'param \(\$Inventory, \$CustomFeatureId, \$FullTrustFeatureId, \$Scoring, \$LargeContentThresholds, \$PermissionLevels, \$SharePointAlertSettings, \$TargetMode, \$SolutionPackage, \$ExcludedCollector, \$IgnoredEventReceiverAssembly\)'
+        $script:Text | Should -Match '\} \$inventory \$customFeatureId \$fullTrustFeatureId \$settings\.Scoring \$largeContentThresholds \$permissionLevels \$sharePointAlertSettings \$targetMode \$solutionPackages \$collectorOption\.Exclude \$eventReceiverOption\.IgnoreAssemblies\r?\n'
     }
 
     It 'gives the event receiver rows of the assessment to the export, before the splat of the packages' {
@@ -80,5 +80,33 @@ Describe 'Invoke-SPSSiteInventory.ps1 and the event receivers' {
         $event | Should -HaveCount 1
         $event[0].Extent.Text | Should -Match 'CSV: \$\(\$output\.EventReceiversCsvPath\) \| JSON: \$\(\$output\.EventReceiversJsonPath\)'
         $event[0].Extent.Text | Should -Match '-Level Information'
+    }
+
+    It 'reads and validates the EventReceivers section in the module, before the scan, and says at the information level which assemblies it ignores' {
+        $option = @(Get-CommandText -Name 'Get-SPSEventReceiverOption')
+        $event = @($script:Commands | Where-Object { $_.GetCommandName() -eq 'Add-SPSInventoryEvent' -and $_.Extent.Text -match 'Ignored event receivers \(EventReceivers\.IgnoreAssemblies\)' })
+
+        $option | Should -HaveCount 1
+        $option[0].Extent.Text | Should -Be 'Get-SPSEventReceiverOption -Settings $EventReceiverSettings'
+        $script:Text | Should -Match '\$eventReceiverSettings = if \(\$settings\.ContainsKey\(''EventReceivers''\)\) \{\s+\$settings\.EventReceivers\s+\}\s+else \{\s+@\{\}\s+\}'
+        $script:Text.IndexOf('$eventReceiverOption = & $commonModule') | Should -BeLessThan $script:Text.IndexOf('Import-SPSSharePointCommand')
+        $event | Should -HaveCount 1
+        $event[0].Extent.Text | Should -Match '-Level Information'
+        (Get-EnclosingCondition -Node $event[0]) | Should -Be '$eventReceiverOption.IgnoreAssemblies.Count -gt 0'
+    }
+
+    It 'warns, once, when one assembly makes more than half of the event receivers, after the assessment and before the export' {
+        $dominance = @(Get-CommandText -Name 'Get-SPSEventReceiverDominance')
+        $event = @($script:Commands | Where-Object { $_.GetCommandName() -eq 'Add-SPSInventoryEvent' -and $_.Extent.Text -match 'makes \{1\} of the \{2\} event receivers found' })
+
+        $dominance | Should -HaveCount 1
+        $dominance[0].Extent.Text | Should -Be 'Get-SPSEventReceiverDominance -Row $Row'
+        $script:Text | Should -Match '\} \$eventReceiverClasses\r?\n\s+if \(\$null -ne \$dominantReceiver\) \{'
+        $event | Should -HaveCount 1
+        $event[0].Extent.Text | Should -Match '-Level Warning'
+        $event[0].Extent.Text | Should -Match 'EventReceivers\.IgnoreAssemblies'
+        (Get-EnclosingCondition -Node $event[0]) | Should -Be '$null -ne $dominantReceiver'
+        $script:Text.IndexOf('$dominantReceiver = & $commonModule') | Should -BeGreaterThan $script:Text.IndexOf('$eventReceiverClasses = @($assessment.EventReceiverClasses)')
+        $script:Text.IndexOf('$dominantReceiver = & $commonModule') | Should -BeLessThan $script:Text.IndexOf('$output = Export-SPSInventoryReport')
     }
 }

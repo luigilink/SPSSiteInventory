@@ -112,7 +112,7 @@ Describe 'ConvertTo-SPSEventReceiverClassRow' {
     It 'has the columns of the event receivers files, in their order' {
         $row = @(Get-Row -Entry @((New-Entry (New-Receiver))))
 
-        ($row[0].PSObject.Properties.Name -join ',') | Should -BeExactly 'SiteUrl,Assembly,AssemblyName,AssemblyVersion,PublicKeyToken,Class,ReceiverCount,ListCount,EventTypes,FirstListUrl,SolutionMatch,FarmSolutionName,PackageName'
+        ($row[0].PSObject.Properties.Name -join ',') | Should -BeExactly 'SiteUrl,Assembly,AssemblyName,AssemblyVersion,PublicKeyToken,Class,ReceiverCount,ListCount,EventTypes,FirstListUrl,SolutionMatch,FarmSolutionName,PackageName,Ignored'
     }
 
     It 'says NotChecked, with no solution, when no index of the packages is given' {
@@ -143,5 +143,33 @@ Describe 'ConvertTo-SPSEventReceiverClassRow' {
         $fabrikam = @($row | Where-Object { $_.AssemblyName -eq 'Fabrikam.Docs' })[0]
         $fabrikam.SolutionMatch | Should -BeExactly 'AssemblyName'
         $fabrikam.PackageName | Should -Be 'Contoso.Intranet.wsp'
+    }
+
+    It 'says in each row whether the assembly is ignored, as the group was marked, and keeps the receivers of the ignored one' {
+        $row = @(& $script:Module {
+                param ($Contoso, $Fabrikam)
+                $table = [System.Collections.Generic.Dictionary[System.String, System.Object]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                $list = [PSCustomObject]@{ ID = [guid]::NewGuid(); Title = 'Tasks'; RootFolder = [PSCustomObject]@{ ServerRelativeUrl = '/sites/team/Lists/Tasks' } }
+                $null = Add-SPSEventReceiverClass -Table $table -Receiver ([PSCustomObject]@{ Assembly = $Contoso; Class = 'Contoso.Intranet.ItemReceiver'; Type = 'ItemAdded' }) -List $list
+                foreach ($type in 'ItemAdding', 'ItemUpdating', 'ItemAdding') {
+                    $null = Add-SPSEventReceiverClass -Table $table -Receiver ([PSCustomObject]@{ Assembly = $Fabrikam; Class = 'Fabrikam.Docs.Agent'; Type = $type }) -List $list -Ignored $true
+                }
+                ConvertTo-SPSEventReceiverClassRow -Table $table -SiteUrl 'https://intranet/sites/team'
+            } $script:Contoso $script:Fabrikam)
+
+        $row | Should -HaveCount 2
+        $row[0].AssemblyName | Should -Be 'Fabrikam.Docs'
+        $row[0].ReceiverCount | Should -Be 3
+        $row[0].Ignored | Should -BeTrue
+        $row[0].Ignored | Should -BeOfType [System.Boolean]
+        $row[1].AssemblyName | Should -Be 'Contoso.Intranet'
+        $row[1].Ignored | Should -BeFalse
+    }
+
+    It 'gives Ignored as the last column of the row' {
+        $row = @(Get-Row -Entry @((New-Entry (New-Receiver))))
+
+        @($row[0].PSObject.Properties.Name)[-1] | Should -Be 'Ignored'
+        $row[0].Ignored | Should -BeFalse
     }
 }

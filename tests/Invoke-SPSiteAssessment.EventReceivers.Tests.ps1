@@ -98,4 +98,51 @@ Describe 'Invoke-SPSiteAssessment event receivers' {
             Should -Invoke Get-SPSSiteCustomization -Times 1 -Exactly -ParameterFilter { $null -eq $SolutionAssemblyIndex }
         }
     }
+
+    It 'gives the ignored assemblies to the collector of every site, and none when there is none' {
+        InModuleScope SPSSiteInventory.Common {
+            $inventory = @(
+                [PSCustomObject]@{ Url = 'https://intranet/sites/first'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+                [PSCustomObject]@{ Url = 'https://intranet/sites/last'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+            )
+            $scoring = @{ Weights = @{}; Thresholds = @{}; BlockingSignals = @() }
+
+            $null = Invoke-SPSiteAssessment -Inventory $inventory -Scoring $scoring -IgnoredEventReceiverAssembly @('TrendMicro.PortalProtect.*')
+            Should -Invoke Get-SPSSiteCustomization -Times 2 -Exactly -ParameterFilter { @($IgnoredEventReceiverAssembly).Count -eq 1 -and $IgnoredEventReceiverAssembly[0] -eq 'TrendMicro.PortalProtect.*' }
+
+            $null = Invoke-SPSiteAssessment -Inventory $inventory -Scoring $scoring
+            Should -Invoke Get-SPSSiteCustomization -Times 2 -Exactly -ParameterFilter { @($IgnoredEventReceiverAssembly).Count -eq 0 }
+        }
+    }
+
+    It 'fails before it reads any site when an ignored assembly is not valid' -ForEach @(
+        @{ Pattern = '*'; Message = '*a pattern made only of wildcards*' }
+        @{ Pattern = 'Contoso.['; Message = '*which is not a valid pattern*' }
+    ) {
+        InModuleScope SPSSiteInventory.Common -Parameters @{ Pattern = $Pattern; Message = $Message } {
+            $inventory = @([PSCustomObject]@{ Url = 'https://intranet/sites/first'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' })
+
+            { Invoke-SPSiteAssessment -Inventory $inventory -Scoring @{ Weights = @{}; Thresholds = @{}; BlockingSignals = @() } -IgnoredEventReceiverAssembly @($Pattern) } | Should -Throw -ExpectedMessage $Message
+            Should -Invoke Get-SPSite -Times 0 -Exactly
+        }
+    }
+
+    It 'gives the number of ignored receivers of each site in its record, and keeps it null for a site that failed' {
+        $result = InModuleScope SPSSiteInventory.Common {
+            Mock Get-SPSSiteCustomization {
+                @{ EventReceivers = 1; IgnoredEventReceivers = 2; CustomizationInventoryComplete = $true; ContentTypeInventoryComplete = $true }
+            }
+            $inventory = @(
+                [PSCustomObject]@{ Url = 'https://intranet/sites/first'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+                [PSCustomObject]@{ Url = 'https://intranet/sites/denied'; SiteInventoryComplete = $true; SiteInventoryWarnings = '' }
+            )
+            Invoke-SPSiteAssessment -Inventory $inventory -Scoring @{ Weights = @{}; Thresholds = @{}; BlockingSignals = @() }
+        }
+
+        $result.Inventory[0].EventReceivers | Should -Be 1
+        $result.Inventory[0].IgnoredEventReceivers | Should -Be 2
+        $result.Inventory[1].AssessmentStatus | Should -Be 'Failed'
+        $result.Inventory[1].IgnoredEventReceivers | Should -BeNullOrEmpty
+        @($result.Inventory[1].PSObject.Properties.Name) | Should -Contain 'IgnoredEventReceivers'
+    }
 }

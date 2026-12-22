@@ -20,7 +20,10 @@
         where it runs. A misspelled value is refused, because it would otherwise run as the default
         without anybody having chosen it. And the optional Collectors section: it must be a hashtable
         and its Exclude list must name collectors that can be skipped (an unknown name is rejected,
-        and so are Workflow2010Count and InfoPathFormCount, which are mandatory).
+        and so are Workflow2010Count and InfoPathFormCount, which are mandatory). And the optional
+        EventReceivers section: it must be a hashtable and its IgnoreAssemblies list must name the
+        assemblies whose event receivers are not counted (an empty entry, one made only of wildcards
+        and one that is not a valid pattern are rejected).
 
         .PARAMETER Path
         Full path to the settings .psd1 file.
@@ -99,6 +102,18 @@
         }
         try {
             $null = Get-SPSCollectorOption -Settings $settings['Collectors'] -Scoring $collectorScoring
+        }
+        catch {
+            throw "Inventory settings file '$Path': $($_.Exception.Message)"
+        }
+    }
+
+    if ($settings.ContainsKey('EventReceivers')) {
+        if ($settings['EventReceivers'] -isnot [System.Collections.IDictionary]) {
+            throw "Inventory settings file '$Path': the 'EventReceivers' section must be a hashtable."
+        }
+        try {
+            $null = Get-SPSEventReceiverOption -Settings $settings['EventReceivers']
         }
         catch {
             throw "Inventory settings file '$Path': $($_.Exception.Message)"

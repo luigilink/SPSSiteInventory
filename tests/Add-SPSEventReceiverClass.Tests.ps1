@@ -159,4 +159,29 @@ Describe 'Add-SPSEventReceiverClass' {
 
         @($table.Values)[0].Class | Should -Be ''
     }
+
+    It 'marks the group as ignored when it is asked to, and as not ignored otherwise' {
+        $table = New-Table
+        $ignored = 'TrendMicro.PortalProtect.hookWCUtility, Version=2.5.0.0, Culture=neutral, PublicKeyToken=3d25d8fff8a3665b'
+
+        $null = & $script:Module { param ($T, $R, $L) Add-SPSEventReceiverClass -Table $T -Receiver $R -List $L -Ignored $true } $table (New-Receiver -Assembly $ignored -Class 'TrendMicro.PPItemEventReceiver') (New-List)
+        $null = Add-Receiver $table (New-Receiver) (New-List)
+
+        @($table.Values | Where-Object { $_.Class -eq 'TrendMicro.PPItemEventReceiver' })[0].Ignored | Should -BeTrue
+        @($table.Values | Where-Object { $_.Class -eq 'Contoso.Intranet.ItemReceiver' })[0].Ignored | Should -BeFalse
+    }
+
+    It 'goes on counting the receivers of an ignored group' {
+        $table = New-Table
+        $list = New-List
+
+        foreach ($type in 'ItemAdding', 'ItemUpdating') {
+            $null = & $script:Module { param ($T, $R, $L) Add-SPSEventReceiverClass -Table $T -Receiver $R -List $L -Ignored $true } $table (New-Receiver -Type $type) $list
+        }
+
+        $group = @($table.Values)[0]
+        $group.ReceiverCount | Should -Be 2
+        $group.EventType.Count | Should -Be 2
+        $group.Ignored | Should -BeTrue
+    }
 }

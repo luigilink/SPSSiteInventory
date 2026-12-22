@@ -1612,10 +1612,12 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
         }
     }
 
-    # Custom event receivers, by assembly, over the whole farm: what the EventReceivers signal counts.
+    # Custom event receivers, by assembly, over the whole farm: what the EventReceivers signal counts, and what the operator ignores.
     if ($hasEventReceiverSection) {
-        $receiverAssembly = @(
-            foreach ($assemblyGroup in ($eventReceivers | Group-Object -Property { '{0}|{1}' -f ([string]$_.AssemblyName).ToLowerInvariant(), [string]$_.PublicKeyToken })) {
+        # The receivers of an ignored assembly are summarized apart: the signal, the score and the first table leave them out.
+        $summarizeReceiver = {
+            param ($Row)
+            foreach ($assemblyGroup in ($Row | Group-Object -Property { '{0}|{1}' -f ([string]$_.AssemblyName).ToLowerInvariant(), [string]$_.PublicKeyToken })) {
                 $assemblyRow = @($assemblyGroup.Group)
                 $farmSolutionName = @($assemblyRow | ForEach-Object { [string]$_.FarmSolutionName } | Where-Object { $_ } | Sort-Object -Unique)
                 $packageName = @($assemblyRow | ForEach-Object { [string]$_.PackageName } | Where-Object { $_ } | Sort-Object -Unique)
@@ -1632,10 +1634,15 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
                     ByNameOnly     = @($assemblyRow | Where-Object { [string]$_.SolutionMatch -eq 'AssemblyName' }).Count -gt 0
                 }
             }
-        )
-        $receiverTotal = [int](($eventReceivers | Measure-Object -Property ReceiverCount -Sum).Sum)
+        }
+        # Ignored is a boolean in the rows of a run, and the text True or False in the rows read back from a CSV file.
+        $countedReceiver = @($eventReceivers | Where-Object { [string]$_.Ignored -ne 'True' })
+        $ignoredReceiver = @($eventReceivers | Where-Object { [string]$_.Ignored -eq 'True' })
+        $receiverAssembly = @(& $summarizeReceiver $countedReceiver)
+        $ignoredAssembly = @(& $summarizeReceiver $ignoredReceiver)
+        $receiverTotal = [int](($countedReceiver | Measure-Object -Property ReceiverCount -Sum).Sum)
         $receiverClassTotal = [int](($receiverAssembly | Measure-Object -Property ClassCount -Sum).Sum)
-        $receiverSiteTotal = @($eventReceivers | ForEach-Object { [string]$_.SiteUrl } | Sort-Object -Unique).Count
+        $receiverSiteTotal = @($countedReceiver | ForEach-Object { [string]$_.SiteUrl } | Sort-Object -Unique).Count
         $receiverSolutionUnknown = @($receiverAssembly | Where-Object { $_.NotChecked }).Count -gt 0
         # The rows hold at most 200 assemblies and classes for a site collection, and none for one whose detail could not be built: the column is the total.
         $receiverSignalTotal = 0
@@ -1649,47 +1656,80 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
         [void]$sb.AppendLine('<h2 id="custom-event-receivers">Custom event receivers</h2>')
         [void]$sb.AppendLine('<div class="summary">')
         [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> receiver(s) &middot; <strong>{1}</strong> assembly(ies) &middot; <strong>{2}</strong> class(es) &middot; <strong>{3}</strong> site collection(s)</div>' -f $receiverTotal, $receiverAssembly.Count, $receiverClassTotal, $receiverSiteTotal))
-        [void]$sb.AppendLine('</div>')
-        $receiverSolutionNote = if ($receiverSolutionUnknown) { 'The solution that ships an assembly is not known: inspect the WSP packages (-ExportSolutionPackage or -SolutionPackagePath) to name it.' } else { 'The solution is the farm solution of an inspected package that ships the assembly.' }
-        [void]$sb.AppendLine(('<p>The custom event receivers that the EventReceivers signal counts, by assembly. SharePoint registers one receiver per event type and per list, so a class that listens to six events on a hundred lists counts 600. Only the receivers of lists and libraries are read, and an assembly whose name starts with Microsoft. is not custom. {0} The event receivers CSV and JSON files give each assembly and class with its receivers and lists, by site collection (up to 200 assemblies and classes for each).</p>' -f $receiverSolutionNote))
-        if ($receiverTotal -lt $receiverSignalTotal) {
-            [void]$sb.AppendLine(('<p><strong>Partial detail:</strong> the site collections have <strong>{0}</strong> custom event receiver(s) in all (the EventReceivers column), and this table accounts for <strong>{1}</strong> of them. A site collection with more than 200 assemblies and classes keeps the first 200 in the detail, and one whose detail could not be built has none. The column is exact.</p>' -f $receiverSignalTotal, $receiverTotal))
+        if ($ignoredAssembly.Count -gt 0) {
+            $ignoredTotal = [int](($ignoredReceiver | Measure-Object -Property ReceiverCount -Sum).Sum)
+            $ignoredSiteTotal = @($ignoredReceiver | ForEach-Object { [string]$_.SiteUrl } | Sort-Object -Unique).Count
+            [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> receiver(s) ignored &middot; <strong>{1}</strong> assembly(ies) &middot; <strong>{2}</strong> site collection(s)</div>' -f $ignoredTotal, $ignoredAssembly.Count, $ignoredSiteTotal))
         }
-        [void]$sb.AppendLine('<div class="table-scroll">')
-        [void]$sb.AppendLine('<table class="eventreceivers">')
-        [void]$sb.AppendLine('<thead><tr><th>Assembly</th><th>Version</th><th>Solution</th><th class="num">Classes</th><th class="num">Receivers</th><th class="num">Site collections</th></tr></thead>')
-        [void]$sb.AppendLine('<tbody>')
-        foreach ($assembly in @($receiverAssembly | Sort-Object -Property @{ E = { $_.ReceiverCount }; Descending = $true }, @{ E = { $_.Name } }, @{ E = { $_.PublicKeyToken } } | Select-Object -First $MaxDetailRow)) {
-            $tokenText = if ($assembly.PublicKeyToken) { $assembly.PublicKeyToken } else { 'not signed' }
-            $solutionCell = if ($assembly.FarmSolution) {
-                ConvertTo-SPSHtmlText -Value $assembly.FarmSolution
-            }
-            elseif ($assembly.Package) {
-                '{0} <span class="muted">(package)</span>' -f (ConvertTo-SPSHtmlText -Value $assembly.Package)
-            }
-            elseif ($assembly.NotChecked) {
-                '<span class="muted">-</span>'
-            }
-            else {
-                '<span class="pill warn">No inspected package</span>'
-            }
-            if (($assembly.FarmSolution -or $assembly.Package) -and $assembly.ByNameOnly) {
-                $solutionCell += ' <span class="muted">(by name)</span>'
-            }
-            [void]$sb.AppendLine(('<tr><td>{0} <span class="muted">{1}</span></td><td>{2}</td><td>{3}</td><td class="num">{4}</td><td class="num">{5}</td><td class="num">{6}</td></tr>' -f `
-                (ConvertTo-SPSHtmlText -Value $assembly.Name),
-                (ConvertTo-SPSHtmlText -Value $tokenText),
-                (ConvertTo-SPSHtmlText -Value $assembly.Version),
-                $solutionCell,
-                $assembly.ClassCount,
-                $assembly.ReceiverCount,
-                $assembly.SiteCount))
-        }
-        [void]$sb.AppendLine('</tbody>')
-        [void]$sb.AppendLine('</table>')
         [void]$sb.AppendLine('</div>')
-        if ($receiverAssembly.Count -gt $MaxDetailRow) {
-            [void]$sb.AppendLine(('<p class="muted">Showing the first {0} of {1} assemblies. The event receivers CSV and JSON files list the others, by site collection (up to 200 assemblies and classes for each).</p>' -f $MaxDetailRow, $receiverAssembly.Count))
+        if ($receiverAssembly.Count -gt 0) {
+            $receiverSolutionNote = if ($receiverSolutionUnknown) { 'The solution that ships an assembly is not known: inspect the WSP packages (-ExportSolutionPackage or -SolutionPackagePath) to name it.' } else { 'The solution is the farm solution of an inspected package that ships the assembly.' }
+            [void]$sb.AppendLine(('<p>The custom event receivers that the EventReceivers signal counts, by assembly. SharePoint registers one receiver per event type and per list, so a class that listens to six events on a hundred lists counts 600. Only the receivers of lists and libraries are read, and an assembly whose name starts with Microsoft. is not custom. {0} The event receivers CSV and JSON files give each assembly and class with its receivers and lists, by site collection (up to 200 assemblies and classes for each).</p>' -f $receiverSolutionNote))
+            if ($receiverTotal -lt $receiverSignalTotal) {
+                [void]$sb.AppendLine(('<p><strong>Partial detail:</strong> the site collections have <strong>{0}</strong> custom event receiver(s) in all (the EventReceivers column), and this table accounts for <strong>{1}</strong> of them. A site collection with more than 200 assemblies and classes keeps the first 200 in the detail, and one whose detail could not be built has none. The column is exact.</p>' -f $receiverSignalTotal, $receiverTotal))
+            }
+            [void]$sb.AppendLine('<div class="table-scroll">')
+            [void]$sb.AppendLine('<table class="eventreceivers">')
+            [void]$sb.AppendLine('<thead><tr><th>Assembly</th><th>Version</th><th>Solution</th><th class="num">Classes</th><th class="num">Receivers</th><th class="num">Site collections</th></tr></thead>')
+            [void]$sb.AppendLine('<tbody>')
+            foreach ($assembly in @($receiverAssembly | Sort-Object -Property @{ E = { $_.ReceiverCount }; Descending = $true }, @{ E = { $_.Name } }, @{ E = { $_.PublicKeyToken } } | Select-Object -First $MaxDetailRow)) {
+                $tokenText = if ($assembly.PublicKeyToken) { $assembly.PublicKeyToken } else { 'not signed' }
+                $solutionCell = if ($assembly.FarmSolution) {
+                    ConvertTo-SPSHtmlText -Value $assembly.FarmSolution
+                }
+                elseif ($assembly.Package) {
+                    '{0} <span class="muted">(package)</span>' -f (ConvertTo-SPSHtmlText -Value $assembly.Package)
+                }
+                elseif ($assembly.NotChecked) {
+                    '<span class="muted">-</span>'
+                }
+                else {
+                    '<span class="pill warn">No inspected package</span>'
+                }
+                if (($assembly.FarmSolution -or $assembly.Package) -and $assembly.ByNameOnly) {
+                    $solutionCell += ' <span class="muted">(by name)</span>'
+                }
+                [void]$sb.AppendLine(('<tr><td>{0} <span class="muted">{1}</span></td><td>{2}</td><td>{3}</td><td class="num">{4}</td><td class="num">{5}</td><td class="num">{6}</td></tr>' -f `
+                    (ConvertTo-SPSHtmlText -Value $assembly.Name),
+                    (ConvertTo-SPSHtmlText -Value $tokenText),
+                    (ConvertTo-SPSHtmlText -Value $assembly.Version),
+                    $solutionCell,
+                    $assembly.ClassCount,
+                    $assembly.ReceiverCount,
+                    $assembly.SiteCount))
+            }
+            [void]$sb.AppendLine('</tbody>')
+            [void]$sb.AppendLine('</table>')
+            [void]$sb.AppendLine('</div>')
+            if ($receiverAssembly.Count -gt $MaxDetailRow) {
+                [void]$sb.AppendLine(('<p class="muted">Showing the first {0} of {1} assemblies. The event receivers CSV and JSON files list the others, by site collection (up to 200 assemblies and classes for each).</p>' -f $MaxDetailRow, $receiverAssembly.Count))
+            }
+        }
+        else {
+            [void]$sb.AppendLine('<p>No custom event receiver is counted: every one that was found is ignored (EventReceivers.IgnoreAssemblies in the settings).</p>')
+        }
+        if ($ignoredAssembly.Count -gt 0) {
+            [void]$sb.AppendLine('<p><strong>Ignored event receivers.</strong> The settings ignore these assemblies (EventReceivers.IgnoreAssemblies): their receivers are not in the EventReceivers signal, in the score or in the table above, and the event receivers CSV and JSON files list them with Ignored set to True. Remove an assembly from the setting to count its receivers again.</p>')
+            [void]$sb.AppendLine('<div class="table-scroll">')
+            [void]$sb.AppendLine('<table class="eventreceivers ignored">')
+            [void]$sb.AppendLine('<thead><tr><th>Assembly</th><th>Version</th><th class="num">Classes</th><th class="num">Receivers</th><th class="num">Site collections</th></tr></thead>')
+            [void]$sb.AppendLine('<tbody>')
+            foreach ($assembly in @($ignoredAssembly | Sort-Object -Property @{ E = { $_.ReceiverCount }; Descending = $true }, @{ E = { $_.Name } }, @{ E = { $_.PublicKeyToken } } | Select-Object -First $MaxDetailRow)) {
+                $tokenText = if ($assembly.PublicKeyToken) { $assembly.PublicKeyToken } else { 'not signed' }
+                [void]$sb.AppendLine(('<tr><td>{0} <span class="muted">{1}</span></td><td>{2}</td><td class="num">{3}</td><td class="num">{4}</td><td class="num">{5}</td></tr>' -f `
+                    (ConvertTo-SPSHtmlText -Value $assembly.Name),
+                    (ConvertTo-SPSHtmlText -Value $tokenText),
+                    (ConvertTo-SPSHtmlText -Value $assembly.Version),
+                    $assembly.ClassCount,
+                    $assembly.ReceiverCount,
+                    $assembly.SiteCount))
+            }
+            [void]$sb.AppendLine('</tbody>')
+            [void]$sb.AppendLine('</table>')
+            [void]$sb.AppendLine('</div>')
+            if ($ignoredAssembly.Count -gt $MaxDetailRow) {
+                [void]$sb.AppendLine(('<p class="muted">Showing the first {0} of {1} ignored assemblies. The event receivers CSV and JSON files list the others.</p>' -f $MaxDetailRow, $ignoredAssembly.Count))
+            }
         }
     }
 
