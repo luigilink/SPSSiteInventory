@@ -216,6 +216,6 @@ Describe 'Get-SPSCustomFeatureExample' {
             (New-Row -Id $script:Timer -Title 'A feature' -Solution 'a.wsp')
         )
 
-        @((Get-Example -Row $row) -split '; ' | ForEach-Object { $_.Split(' (')[0] + '/' + ($_ -replace '^.*solution ', '').TrimEnd(')') }) | Should -Be @('A feature/a.wsp', 'B feature/a.wsp', 'A feature/b.wsp')
+        @((Get-Example -Row $row) -split '; ' | ForEach-Object { (($_ -split ' \(')[0]) + '/' + (($_ -replace '^.*solution ', '').TrimEnd(')')) }) | Should -Be @('A feature/a.wsp', 'B feature/a.wsp', 'A feature/b.wsp')
     }
 }
