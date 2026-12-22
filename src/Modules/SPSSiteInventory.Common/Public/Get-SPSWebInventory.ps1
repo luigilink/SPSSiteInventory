@@ -199,8 +199,10 @@
                         if ([System.Boolean](Get-SPSPropertyValue -InputObject $list -Name 'Hidden')) {
                             continue
                         }
-                        if ([System.String]$list.BaseTemplate -eq '101' -or
-                            ($null -ne $list.PSObject.Properties['BaseType'] -and [System.String]$list.BaseType -eq 'DocumentLibrary')) {
+                        # What the list is is read as strictly as whether it is hidden: a getter that fails must not make a library count as a list.
+                        $baseTemplate = [System.String](Get-SPSPropertyValue -InputObject $list -Name 'BaseTemplate')
+                        $baseType = [System.String](Get-SPSPropertyValue -InputObject $list -Name 'BaseType')
+                        if ($baseTemplate -eq '101' -or $baseType -eq 'DocumentLibrary') {
                             $visibleLibrary++
                         }
                         else {

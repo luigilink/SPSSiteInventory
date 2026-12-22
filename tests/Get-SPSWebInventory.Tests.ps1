@@ -56,10 +56,12 @@ public sealed class SPSWebInventoryTestList
     public string BaseTemplateValue = "100";
     public bool HiddenValue = false;
     public bool HiddenFails = false;
+    public bool BaseTypeFails = false;
+    public bool BaseTemplateFails = false;
 
     public string Title { get { return TitleValue; } }
-    public string BaseType { get { return BaseTypeValue; } }
-    public string BaseTemplate { get { return BaseTemplateValue; } }
+    public string BaseType { get { if (BaseTypeFails) { throw new InvalidOperationException("BaseType cannot be read."); } return BaseTypeValue; } }
+    public string BaseTemplate { get { if (BaseTemplateFails) { throw new InvalidOperationException("BaseTemplate cannot be read."); } return BaseTemplateValue; } }
     public bool Hidden { get { if (HiddenFails) { throw new InvalidOperationException("Hidden cannot be read."); } return HiddenValue; } }
 }
 
@@ -486,6 +488,24 @@ Describe 'Get-SPSWebInventory' {
             $row[0].LibraryCount | Should -BeNullOrEmpty
             $row[0].WebInventoryComplete | Should -BeFalse
             $row[0].WebInventoryWarnings | Should -Match 'The lists and libraries could not be counted: Hidden cannot be read\.'
+        }
+
+        It 'gives no count when one list cannot say what it is, which would count a library as a list' -ForEach @(
+            @{ Failing = 'BaseType'; Message = 'BaseType cannot be read\.' }
+            @{ Failing = 'BaseTemplate'; Message = 'BaseTemplate cannot be read\.' }
+        ) {
+            $picture = [SPSWebInventoryTestList]::new()
+            $picture.BaseTemplateValue = '109'
+            $picture.BaseTypeValue = 'DocumentLibrary'
+            $picture.BaseTypeFails = $Failing -eq 'BaseType'
+            $picture.BaseTemplateFails = $Failing -eq 'BaseTemplate'
+
+            $row = @(Get-SPSWebInventory -Site (New-TestSite -Web @((New-FailingWeb -Failing '' -List @((New-TestList), $picture)))))
+
+            $row[0].ListCount | Should -BeNullOrEmpty
+            $row[0].LibraryCount | Should -BeNullOrEmpty
+            $row[0].WebInventoryComplete | Should -BeFalse
+            $row[0].WebInventoryWarnings | Should -Match ('The lists and libraries could not be counted: ' + $Message)
         }
 
         It 'warns once for the site collection, with the number of partial webs and the first one' {
