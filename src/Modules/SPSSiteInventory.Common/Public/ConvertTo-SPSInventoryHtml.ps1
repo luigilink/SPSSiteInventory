@@ -93,6 +93,15 @@
         counted associations with the most running instances first, up to MaxDetailRow rows. Omitted cleanly
         when no row is passed.
 
+        .PARAMETER CustomFarmFeatures
+        Optional custom farm feature rows, from the CustomFarmFeatures of Invoke-SPSiteAssessment: the features
+        of the custom farm solutions that each site collection activates (SiteUrl, FeatureId, FeatureName,
+        FeatureTitle, Scope, SolutionName, IsFullTrust, ActivationCount, FirstWebUrl). When at least one is
+        provided, the report gains a "Custom farm features" section after the farm solutions: a summary line,
+        a table by farm solution (features, site collections and activations) and a table by feature (title,
+        scope, solution, site collections and activations), the most used first, up to MaxDetailRow rows each.
+        A feature of Web scope counts the webs that activate it. Omitted cleanly when no row is passed.
+
         .PARAMETER ContentTypes
         Optional web content-type definitions and list bindings. When supplied,
         renders their metadata without classifying standard types as custom or
@@ -312,7 +321,13 @@
         [AllowEmptyCollection()]
         [AllowNull()]
         [System.Object[]]
-        $WorkflowAssociations = @()
+        $WorkflowAssociations = @(),
+
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [AllowNull()]
+        [System.Object[]]
+        $CustomFarmFeatures = @()
     )
 
     # Category metadata: name and accent colour for each complexity level. A plain
@@ -499,6 +514,8 @@
     $hasEventReceiverSection = $eventReceivers.Count -gt 0
     $workflowAssociationRows = @($WorkflowAssociations | Where-Object { $null -ne $_ })
     $hasWorkflowAssociationSection = $workflowAssociationRows.Count -gt 0
+    $customFeatureRows = @($CustomFarmFeatures | Where-Object { $null -ne $_ })
+    $hasCustomFarmFeatureSection = $customFeatureRows.Count -gt 0
     $authenticationRecords = @($records | Where-Object { $_.AuthenticationZones })
     $policyRecords = @($records | Where-Object { $null -ne $_.WebAppPolicyCount -or $_.BrowserFileHandling })
     $hasContentTypeSection = $PSBoundParameters.ContainsKey('ContentTypes')
@@ -800,6 +817,9 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
     [void]$navigation.AppendLine('<a href="#inventory-table">Inventory table</a>')
     if ($solutions.Count -gt 0) {
         [void]$navigation.AppendLine('<a href="#farm-solutions">Farm solutions</a>')
+    }
+    if ($hasCustomFarmFeatureSection) {
+        [void]$navigation.AppendLine('<a href="#custom-farm-features">Custom farm features</a>')
     }
     if ($hasSolutionPackageSection) {
         [void]$navigation.AppendLine('<a href="#solution-packages">Solution packages</a>')
@@ -1500,6 +1520,93 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
             [void]$sb.AppendLine('</table>')
             [void]$sb.AppendLine('</div>')
             [void]$sb.AppendLine((& $limitNote $fullTrustSites.Count 'The main CSV and JSON files'))
+        }
+    }
+
+    # Custom farm features, over the whole farm: what UsesCustomFarmFeature and UsesFullTrustCode stand for, by farm solution and by feature.
+    if ($hasCustomFarmFeatureSection) {
+        $featureSummary = @(
+            foreach ($featureGroup in ($customFeatureRows | Group-Object -Property { ([string]$_.FeatureId).ToLowerInvariant() })) {
+                $featureRow = @($featureGroup.Group)
+                $featureTitle = [string](@($featureRow | ForEach-Object { ([string]$_.FeatureTitle).Trim() } | Where-Object { $_ })[0])
+                $featureName = [string](@($featureRow | ForEach-Object { ([string]$_.FeatureName).Trim() } | Where-Object { $_ })[0])
+                [PSCustomObject]@{
+                    Label       = if ($featureTitle) { $featureTitle } elseif ($featureName) { $featureName } else { [string]$featureRow[0].FeatureId }
+                    Name        = $featureName
+                    Scope       = [string]$featureRow[0].Scope
+                    Solution    = [string](@($featureRow | ForEach-Object { ([string]$_.SolutionName).Trim() } | Where-Object { $_ })[0])
+                    FullTrust   = @($featureRow | Where-Object { [string]$_.IsFullTrust -eq 'True' }).Count -gt 0
+                    SiteCount   = @($featureRow | ForEach-Object { [string]$_.SiteUrl } | Sort-Object -Unique).Count
+                    Activations = [int](($featureRow | Measure-Object -Property ActivationCount -Sum).Sum)
+                }
+            }
+        )
+        $customSolutionSummary = @(
+            foreach ($solutionGroup in ($customFeatureRows | Group-Object -Property { ([string]$_.SolutionName).Trim().ToLowerInvariant() })) {
+                $solutionRow = @($solutionGroup.Group)
+                [PSCustomObject]@{
+                    Name         = [string](@($solutionRow | ForEach-Object { ([string]$_.SolutionName).Trim() } | Where-Object { $_ })[0])
+                    FullTrust    = @($solutionRow | Where-Object { [string]$_.IsFullTrust -eq 'True' }).Count -gt 0
+                    FeatureCount = @($solutionRow | ForEach-Object { ([string]$_.FeatureId).ToLowerInvariant() } | Sort-Object -Unique).Count
+                    SiteCount    = @($solutionRow | ForEach-Object { [string]$_.SiteUrl } | Sort-Object -Unique).Count
+                    Activations  = [int](($solutionRow | Measure-Object -Property ActivationCount -Sum).Sum)
+                }
+            }
+        )
+        $customFeatureSiteTotal = @($customFeatureRows | ForEach-Object { [string]$_.SiteUrl } | Sort-Object -Unique).Count
+        $customSolutionNamed = @($customSolutionSummary | Where-Object { $_.Name }).Count
+
+        [void]$sb.AppendLine('<h2 id="custom-farm-features">Custom farm features</h2>')
+        [void]$sb.AppendLine('<div class="summary">')
+        [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> feature(s) &middot; <strong>{1}</strong> farm solution(s) &middot; <strong>{2}</strong> site collection(s)</div>' -f $featureSummary.Count, $customSolutionNamed, $customFeatureSiteTotal))
+        [void]$sb.AppendLine('</div>')
+        [void]$sb.AppendLine('<p>The features of the custom farm solutions that the site collections activate, which is what the custom farm feature and full-trust code signals stand for, by farm solution and by feature. A feature of Site scope is activated on the site collection, and one of Web scope on each of its webs, so its activations are the webs. The title is the one that SharePoint gives the feature, or the one of the inspected package when the farm gives none. The custom farm features CSV and JSON files give each feature for each site collection.</p>')
+
+        [void]$sb.AppendLine('<h3>By farm solution</h3>')
+        [void]$sb.AppendLine('<div class="table-scroll">')
+        [void]$sb.AppendLine('<table class="customfeatures solution">')
+        [void]$sb.AppendLine('<thead><tr><th>Farm solution</th><th>Full-trust code</th><th class="num">Features</th><th class="num">Site collections</th><th class="num">Activations</th></tr></thead>')
+        [void]$sb.AppendLine('<tbody>')
+        foreach ($customSolution in @($customSolutionSummary | Sort-Object -Property @{ Expression = { $_.SiteCount }; Descending = $true }, @{ Expression = { $_.Activations }; Descending = $true }, @{ Expression = { $_.Name } } | Select-Object -First $MaxDetailRow)) {
+            $solutionCell = if ($customSolution.Name) { ConvertTo-SPSHtmlText -Value $customSolution.Name } else { '<span class="muted">not named</span>' }
+            [void]$sb.AppendLine(('<tr><td>{0}</td><td>{1}</td><td class="num">{2}</td><td class="num">{3}</td><td class="num">{4}</td></tr>' -f `
+                $solutionCell,
+                (Get-SPSYesNoPill -Value $customSolution.FullTrust),
+                $customSolution.FeatureCount,
+                $customSolution.SiteCount,
+                $customSolution.Activations))
+        }
+        [void]$sb.AppendLine('</tbody>')
+        [void]$sb.AppendLine('</table>')
+        [void]$sb.AppendLine('</div>')
+        if ($customSolutionSummary.Count -gt $MaxDetailRow) {
+            [void]$sb.AppendLine(('<p class="muted">Showing the first {0} of {1} farm solutions. The custom farm features CSV and JSON files list the others, by site collection.</p>' -f $MaxDetailRow, $customSolutionSummary.Count))
+        }
+
+        [void]$sb.AppendLine('<h3>By feature</h3>')
+        [void]$sb.AppendLine('<div class="table-scroll">')
+        [void]$sb.AppendLine('<table class="customfeatures feature">')
+        [void]$sb.AppendLine('<thead><tr><th>Feature</th><th>Scope</th><th>Farm solution</th><th>Full-trust code</th><th class="num">Site collections</th><th class="num">Activations</th></tr></thead>')
+        [void]$sb.AppendLine('<tbody>')
+        foreach ($customFeature in @($featureSummary | Sort-Object -Property @{ Expression = { $_.SiteCount }; Descending = $true }, @{ Expression = { $_.Activations }; Descending = $true }, @{ Expression = { $_.Label } } | Select-Object -First $MaxDetailRow)) {
+            $featureCell = ConvertTo-SPSHtmlText -Value $customFeature.Label
+            if ($customFeature.Name -and $customFeature.Name -ne $customFeature.Label) {
+                $featureCell += ' <span class="muted">{0}</span>' -f (ConvertTo-SPSHtmlText -Value $customFeature.Name)
+            }
+            $featureSolutionCell = if ($customFeature.Solution) { ConvertTo-SPSHtmlText -Value $customFeature.Solution } else { '<span class="muted">-</span>' }
+            [void]$sb.AppendLine(('<tr><td>{0}</td><td>{1}</td><td>{2}</td><td>{3}</td><td class="num">{4}</td><td class="num">{5}</td></tr>' -f `
+                $featureCell,
+                (ConvertTo-SPSHtmlText -Value $customFeature.Scope),
+                $featureSolutionCell,
+                (Get-SPSYesNoPill -Value $customFeature.FullTrust),
+                $customFeature.SiteCount,
+                $customFeature.Activations))
+        }
+        [void]$sb.AppendLine('</tbody>')
+        [void]$sb.AppendLine('</table>')
+        [void]$sb.AppendLine('</div>')
+        if ($featureSummary.Count -gt $MaxDetailRow) {
+            [void]$sb.AppendLine(('<p class="muted">Showing the first {0} of {1} features. The custom farm features CSV and JSON files list the others, by site collection.</p>' -f $MaxDetailRow, $featureSummary.Count))
         }
     }
 

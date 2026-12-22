@@ -211,6 +211,110 @@ Describe 'Get-SPSFarmSolutionMap' {
         }
     }
 
+    Context 'the details of the features' {
+        BeforeEach {
+            $global:SPSTestTitleCalls = 0
+            # A definition that gives its title, as SPFeatureDefinition does for a culture, and counts how many times it is asked for.
+            $script:NewTitled = {
+                param ([System.Guid] $Id, [System.Guid] $SolutionId, [System.String] $Scope, [System.String] $Name, [System.String] $Title, [System.Boolean] $TitleFails = $false)
+                $definition = [PSCustomObject]@{ Id = $Id; SolutionId = $SolutionId; Scope = $Scope; DisplayName = $Name; TitleText = $Title; TitleFails = $TitleFails }
+                $definition | Add-Member -MemberType ScriptMethod -Name GetTitle -Value {
+                    param ($Culture)
+                    $global:SPSTestTitleCalls++
+                    if ($this.TitleFails) { throw 'The resources of the feature cannot be read.' }
+                    $this.TitleText
+                }
+                $definition
+            }
+        }
+
+        AfterAll {
+            Remove-Variable -Name SPSTestTitleCalls -Scope Global -ErrorAction SilentlyContinue
+        }
+
+        It 'gives the id, the name, the title and the scope of each feature of a solution, in the order of its ids' {
+            $global:SPSTestSolutions = @($script:Intranet)
+            $global:SPSTestFeatures = @(
+                & $script:NewTitled ([System.Guid]'f0000000-0000-0000-0000-000000000002') $script:IntranetId 'Web' 'Contoso.HomePage' 'Contoso home page'
+                & $script:NewTitled ([System.Guid]'f0000000-0000-0000-0000-000000000001') $script:IntranetId 'Site' 'Contoso.Members' 'Members pack'
+            )
+
+            $map = @(Get-SPSFarmSolutionMap)
+
+            @($map[0].FeatureDetails) | Should -HaveCount 2
+            @($map[0].FeatureDetails | ForEach-Object { $_.Id }) | Should -Be @($map[0].FeatureIds)
+            $first = $map[0].FeatureDetails[0]
+            $first.Id | Should -Be 'f0000000-0000-0000-0000-000000000001'
+            $first.Name | Should -Be 'Contoso.Members'
+            $first.Title | Should -Be 'Members pack'
+            $first.Scope | Should -Be 'Site'
+            $map[0].FeatureDetails[1].Name | Should -Be 'Contoso.HomePage'
+            $map[0].FeatureDetails[1].Scope | Should -Be 'Web'
+        }
+
+        It 'gives each solution the details of its own features' {
+            $global:SPSTestSolutions = @($script:Intranet, $script:Reporting)
+            $global:SPSTestFeatures = @(
+                & $script:NewTitled ([System.Guid]'f0000000-0000-0000-0000-000000000001') $script:IntranetId 'Site' 'Intranet.A' 'Intranet A'
+                & $script:NewTitled ([System.Guid]'f0000000-0000-0000-0000-000000000002') $script:ReportingId 'Web' 'Reporting.B' 'Reporting B'
+            )
+
+            $map = @(Get-SPSFarmSolutionMap)
+
+            @($map[0].FeatureDetails | ForEach-Object { $_.Name }) | Should -Be @('Intranet.A')
+            @($map[1].FeatureDetails | ForEach-Object { $_.Name }) | Should -Be @('Reporting.B')
+        }
+
+        It 'reads the name and the title only for the definitions of the solutions that the map lists, not for the ones that SharePoint has' {
+            $global:SPSTestSolutions = @($script:Intranet)
+            $global:SPSTestFeatures = @(
+                & $script:NewTitled ([System.Guid]'f0000000-0000-0000-0000-000000000001') $script:IntranetId 'Site' 'Intranet.A' 'Intranet A'
+                & $script:NewTitled ([System.Guid]'f0000000-0000-0000-0000-000000000002') ([System.Guid]::Empty) 'Web' 'Microsoft.One' 'One'
+                & $script:NewTitled ([System.Guid]'f0000000-0000-0000-0000-000000000003') ([System.Guid]'88888888-8888-8888-8888-888888888888') 'Web' 'Not.Listed' 'Not listed'
+            )
+
+            $map = @(Get-SPSFarmSolutionMap)
+
+            $global:SPSTestTitleCalls | Should -Be 1
+            @($map[0].FeatureDetails) | Should -HaveCount 1
+        }
+
+        It 'reads the title of a feature once when the farm has its definition for more than one compatibility level' {
+            $global:SPSTestSolutions = @($script:Intranet)
+            $definition = & $script:NewTitled ([System.Guid]'f0000000-0000-0000-0000-000000000001') $script:IntranetId 'Site' 'Intranet.A' 'Intranet A'
+            $global:SPSTestFeatures = @($definition, $definition, $definition)
+
+            $map = @(Get-SPSFarmSolutionMap)
+
+            $global:SPSTestTitleCalls | Should -Be 1
+            @($map[0].FeatureDetails) | Should -HaveCount 1
+        }
+
+        It 'gives an empty title, and still lists the feature, when its title cannot be read' {
+            $global:SPSTestSolutions = @($script:Intranet)
+            $global:SPSTestFeatures = @(& $script:NewTitled ([System.Guid]'f0000000-0000-0000-0000-000000000001') $script:IntranetId 'Site' 'Intranet.A' '' $true)
+
+            $map = @(Get-SPSFarmSolutionMap -WarningVariable warning -WarningAction SilentlyContinue)
+
+            $map[0].FeatureCount | Should -Be 1
+            $map[0].FeatureDetails[0].Name | Should -Be 'Intranet.A'
+            $map[0].FeatureDetails[0].Title | Should -BeExactly ''
+            @($warning) | Should -HaveCount 0
+        }
+
+        It 'gives no detail to a solution that registers no feature, and none when the farm does not give its definitions' {
+            $global:SPSTestSolutions = @($script:Intranet)
+            $global:SPSTestFeatures = @(& $script:NewTitled ([System.Guid]'f0000000-0000-0000-0000-000000000001') $script:ReportingId 'Site' 'Reporting.A' 'Reporting A')
+
+            @((Get-SPSFarmSolutionMap)[0].FeatureDetails) | Should -HaveCount 0
+
+            $global:SPSTestFeatureFails = $true
+            $map = @(Get-SPSFarmSolutionMap -WarningAction SilentlyContinue)
+
+            @($map[0].FeatureDetails) | Should -HaveCount 0
+        }
+    }
+
     Context 'the rest of the map' {
         It 'gives nothing when the farm has no solution' {
             $global:SPSTestSolutions = @()
@@ -224,7 +328,7 @@ Describe 'Get-SPSFarmSolutionMap' {
             $map = @(Get-SPSFarmSolutionMap)
 
             ($map[0].PSObject.Properties.Name -join ' ') | Should -Be ('SolutionName SolutionId Deployed DeploymentState IsCustom ContainsGlobalAssembly ContainsCasPolicy ' +
-                'ContainsWebApplicationResource IsFullTrustCode DeployedWebApplicationCount DeployedServerCount FeatureCount FeatureScopes FeatureIds')
+                'ContainsWebApplicationResource IsFullTrustCode DeployedWebApplicationCount DeployedServerCount FeatureCount FeatureScopes FeatureIds FeatureDetails')
         }
 
         It 'flags a custom solution that deploys a global assembly as full-trust code, and only that one' {

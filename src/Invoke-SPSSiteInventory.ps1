@@ -326,14 +326,16 @@ try {
         @{}
     }
     $assessment = & $commonModule {
-        param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $Scoring, $LargeContentThresholds, $PermissionLevels, $SharePointAlertSettings, $TargetMode, $SolutionPackage, $ExcludedCollector, $IgnoredEventReceiverAssembly)
+        param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $Scoring, $LargeContentThresholds, $PermissionLevels, $SharePointAlertSettings, $TargetMode, $SolutionPackage, $ExcludedCollector, $IgnoredEventReceiverAssembly, $SolutionMap)
         # With inspected packages, each custom event receiver is matched to the solution that ships its assembly; without, the rows say that it was not checked.
         $solutionAssemblyIndex = $null
         if (@($SolutionPackage).Count -gt 0) {
             $solutionAssemblyIndex = Get-SPSSolutionAssemblyIndex -SolutionPackages $SolutionPackage
         }
-        Invoke-SPSiteAssessment -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -Scoring $Scoring -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings         -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -SolutionAssemblyIndex $solutionAssemblyIndex -TargetMode $TargetMode
-    } $inventory $customFeatureId $fullTrustFeatureId $settings.Scoring $largeContentThresholds $permissionLevels $sharePointAlertSettings $targetMode $solutionPackages $collectorOption.Exclude $eventReceiverOption.IgnoreAssemblies
+        # The features of the custom solutions are named (title, solution) in the features that each site collection activates; the packages fill what the farm does not give.
+        $customFeatureCatalog = Get-SPSCustomFeatureCatalog -SolutionMap $SolutionMap -SolutionPackages $SolutionPackage
+        Invoke-SPSiteAssessment -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -Scoring $Scoring -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings         -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -SolutionAssemblyIndex $solutionAssemblyIndex -TargetMode $TargetMode -CustomFeatureCatalog $customFeatureCatalog
+    } $inventory $customFeatureId $fullTrustFeatureId $settings.Scoring $largeContentThresholds $permissionLevels $sharePointAlertSettings $targetMode $solutionPackages $collectorOption.Exclude $eventReceiverOption.IgnoreAssemblies @($solutionMap)
     & $endPhase 'Collecting the customization signals' ('{0} site collection(s)' -f @($assessment.SiteDuration).Count)
     $scored = @($assessment.Inventory)
     $contentTypes = @($assessment.ContentTypes)
@@ -341,6 +343,7 @@ try {
     $externalLists = @($assessment.ExternalLists)
     $sharePointAlerts = @($assessment.SharePointAlerts)
     $eventReceiverClasses = @($assessment.EventReceiverClasses)
+    $customFarmFeatures = @($assessment.CustomFarmFeatures)
     # One assembly (an antivirus, a backup agent) can make most of the receivers of a farm and decide the score of the signal.
     # It is read from the totals by assembly, which the cap of the detail rows (200 groups for each site collection) does not change.
     $dominantReceiver = & $commonModule {
@@ -444,7 +447,7 @@ try {
     if ($solutionPackages.Count -gt 0) {
         $packageExportParams['SolutionPackages'] = @($solutionPackages)
     }
-    $output = Export-SPSInventoryReport -InputObject @($scored) -OutputFolder $outputFolder.Path -BaseName ('SPSSiteInventory-' + $settings.EnvName) -EnvName $settings.EnvName -SolutionMap @($solutionMap) -ContentTypes $contentTypes -ManagedMetadataLists $managedMetadataLists -ExternalLists $externalLists -SharePointAlerts $sharePointAlerts -EventReceiverClasses $eventReceiverClasses -WorkflowAssociations $workflowAssociations -BcsApplications @($bcs.Applications) -BcsInventoryComplete ([bool]$bcs.Complete) -SecureStoreApplications @($secureStore.Applications) -SecureStoreInventoryComplete ([bool]$secureStore.Complete) -ProfilePropertyMappings @($profileMappings.Mappings) -ProfileInventoryComplete ([bool]$profileMappings.Complete) -SolutionJsonPath $solutionOutput.JsonPath -ExcludedPersonalSiteCount ([int]$exclusion.PersonalSites) -ExcludedSiteMasterCount ([int]$exclusion.SiteMasters) -HtmlSplitThreshold $reportOption.HtmlSplitThreshold -HtmlRowsPerPage $reportOption.HtmlRowsPerPage -TargetMode $targetMode -Timing $scanTiming @packageExportParams
+    $output = Export-SPSInventoryReport -InputObject @($scored) -OutputFolder $outputFolder.Path -BaseName ('SPSSiteInventory-' + $settings.EnvName) -EnvName $settings.EnvName -SolutionMap @($solutionMap) -ContentTypes $contentTypes -ManagedMetadataLists $managedMetadataLists -ExternalLists $externalLists -SharePointAlerts $sharePointAlerts -EventReceiverClasses $eventReceiverClasses -WorkflowAssociations $workflowAssociations -CustomFarmFeatures $customFarmFeatures -BcsApplications @($bcs.Applications) -BcsInventoryComplete ([bool]$bcs.Complete) -SecureStoreApplications @($secureStore.Applications) -SecureStoreInventoryComplete ([bool]$secureStore.Complete) -ProfilePropertyMappings @($profileMappings.Mappings) -ProfileInventoryComplete ([bool]$profileMappings.Complete) -SolutionJsonPath $solutionOutput.JsonPath -ExcludedPersonalSiteCount ([int]$exclusion.PersonalSites) -ExcludedSiteMasterCount ([int]$exclusion.SiteMasters) -HtmlSplitThreshold $reportOption.HtmlSplitThreshold -HtmlRowsPerPage $reportOption.HtmlRowsPerPage -TargetMode $targetMode -Timing $scanTiming @packageExportParams
     & $endPhase 'Writing the reports'
 
     Add-SPSInventoryEvent -Message "Inventory complete. CSV: $($output.CsvPath) | JSON: $($output.JsonPath) | HTML: $($output.HtmlPath)" -Level Information
@@ -462,6 +465,7 @@ try {
     Add-SPSInventoryEvent -Message "Profile property mappings report. CSV: $($output.ProfileMappingsCsvPath) | JSON: $($output.ProfileMappingsJsonPath)" -Level Information
     Add-SPSInventoryEvent -Message "Event receiver report. CSV: $($output.EventReceiversCsvPath) | JSON: $($output.EventReceiversJsonPath)" -Level Information
     Add-SPSInventoryEvent -Message "Workflow association report. CSV: $($output.WorkflowAssociationsCsvPath) | JSON: $($output.WorkflowAssociationsJsonPath)" -Level Information
+    Add-SPSInventoryEvent -Message "Custom farm feature report. CSV: $($output.CustomFarmFeaturesCsvPath) | JSON: $($output.CustomFarmFeaturesJsonPath)" -Level Information
     if ($solutionPackages.Count -gt 0) {
         Add-SPSInventoryEvent -Message "Solution package report. CSV: $($output.SolutionPackagesCsvPath) | Assemblies: $($output.SolutionAssembliesCsvPath) | JSON: $($output.SolutionPackagesJsonPath)" -Level Information
     }
