@@ -5,6 +5,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Recognizing the provisioned permission levels without their name was investigated and is not done: the
+  Id, base permissions and description of a level cannot tell a level that SharePoint provisions from a
+  custom one reliably, and matching on them would hide custom levels. The levels are still recognized by
+  name (`PermissionLevels.BuiltInNames`); the Configuration wiki page and the code say why. (#136)
+
 ## [2.3.1] - 2026-11-23
 
 ### Changed

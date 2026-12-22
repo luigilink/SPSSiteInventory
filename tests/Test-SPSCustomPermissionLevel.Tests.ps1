@@ -41,6 +41,18 @@ Describe 'Test-SPSCustomPermissionLevel' {
         Test-Level -Role $role -BuiltInName @('Affichage seul') | Should -BeFalse
     }
 
+    It 'does not recognize a provisioned level from its Id, base permissions or description' {
+        $role = [PSCustomObject]@{
+            Name            = 'Niveau maison'
+            Type            = [SPSTestRoleType]::None
+            Id              = 1073741924
+            BasePermissions = 'ViewListItems, OpenItems, ViewVersions, Open, ViewPages'
+            Description     = 'Can view pages, list items, and documents.'
+        }
+
+        Test-Level -Role $role | Should -BeTrue
+    }
+
     It 'reads numeric and text types' {
         Test-Level -Role ([PSCustomObject]@{ Name = 'Custom'; Type = 0 }) | Should -BeTrue
         Test-Level -Role ([PSCustomObject]@{ Name = 'Custom'; Type = 3 }) | Should -BeFalse

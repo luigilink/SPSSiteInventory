@@ -13,6 +13,15 @@
         localized, so on a non-English farm the localized names must be added to the
         settings, otherwise those provisioned levels are reported as custom.
 
+        No language-independent signal is reliable enough to replace the name. The Id of a
+        provisioned level is allocated when the feature that provisions it is activated, so
+        it differs between farms and site collections, and a level that a user creates can
+        receive the Id that another farm gave to a provisioned one. The base permissions
+        are not unique to SharePoint either: a user can copy a provisioned level, and the
+        masks differ between versions. Treating a level as provisioned from them would hide
+        custom levels, which is worse than reporting a localized name that is not yet in
+        BuiltInName. Id, BasePermissions and Description are therefore not read.
+
         A missing or null Type or Name is rejected: PowerShell turns an exception thrown
         by a property getter into $null, which would hide an unreadable permission level
         behind a negative signal.
