@@ -66,6 +66,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the scan stopped and which setting to raise, and the site collection stays complete. A library that has more than 2000
   checked-out files, whose count was exact, now gives a lower bound: raise the setting to count them all. The reports of
   a farm that has fewer checked-out files than the cap in every library do not change. (#157)
+- A new optional `LightScan` section of the settings, with `AboveSizeGB` and `Exclude`, reads the site collections that
+  reach a size with a light profile. On a very large farm a few site collections hold most of the content, and the
+  collectors that read the files of every library take most of the time there. A site collection whose size (the
+  `SizeGB` of the inventory, which is known before it is opened) is at or above `AboveSizeGB` is read without the
+  collectors that `Exclude` names (the names of `Collectors.Exclude`), in addition to those of `Collectors.Exclude`, and
+  the other site collections are read in full. The skipped signals are not collected, which is not the same as 0, and
+  the reports say so as they do for `Collectors.Exclude`: `NotCollectedSignals`, "Not collected" in the HTML report, and
+  `not collected: <signal> (not scored)` in the reasons of the score. The new `ScanProfile` column says `Light` or `Full`
+  for each site collection, the HTML report has a "Scan profile" row in the detail of a light site collection and a line
+  in its summary box (how many site collections, the content that they hold and its share of the inventory), and the
+  manifest has `Summary.LightScanSiteCount`. The assessment of a light site collection is not `Partial`. Before the scan,
+  the log says how many site collections reach the size and which share of the content they hold, so that the threshold
+  can be moved, and warns for a skipped signal that has a weight or blocks. A section that has a setting must be
+  complete, and it is checked when the settings are loaded: `AboveSizeGB` is a number greater than 0, `Exclude` names at
+  least one collector that can be skipped, and any other setting is rejected. A site collection whose size is not known
+  is read in full. Without the section nothing changes: every site collection is read in full and `ScanProfile` is
+  `Full`. (#157)
 
 ### Changed
 

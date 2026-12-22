@@ -41,9 +41,9 @@ Describe 'Invoke-SPSSiteInventory.ps1 and the custom farm features' {
         $call = @(Get-CommandText -Name 'Invoke-SPSiteAssessment')
 
         $call | Should -HaveCount 1
-        $call[0].Extent.Text | Should -Match '-CustomFeatureCatalog \$CustomFeatureCatalog$'
-        $script:Text | Should -Match 'param \(\$Inventory, [^)]*\$IgnoredEventReceiverAssembly, \$CustomFeatureCatalog\)'
-        $script:Text | Should -Match '\$eventReceiverOption\.IgnoreAssemblies \$customFeatureCatalog\r?\n'
+        $call[0].Extent.Text | Should -Match '-CustomFeatureCatalog \$CustomFeatureCatalog -LightScan \$LightScan$'
+        $script:Text | Should -Match 'param \(\$Inventory, [^)]*\$IgnoredEventReceiverAssembly, \$CustomFeatureCatalog, \$LightScan\)'
+        $script:Text | Should -Match '\$eventReceiverOption\.IgnoreAssemblies \$customFeatureCatalog \$lightScanSettings\r?\n'
     }
 
     It 'gives the custom farm feature rows of the assessment to the export, before the splat of the packages' {

@@ -37,6 +37,10 @@
         .PARAMETER Scoring
         The Scoring section, to tell which skipped signals have a weight or are blocking. Optional.
 
+        .PARAMETER SettingName
+        The name of the setting that holds the list, in the messages of the errors. It is Collectors.Exclude by
+        default; the LightScan section has a list of the same names, and gives LightScan.Exclude.
+
         .EXAMPLE
         (Get-SPSCollectorOption -Settings @{ Exclude = @('FileVersionCount') }).NotCollected
     #>
@@ -52,7 +56,12 @@
         [Parameter()]
         [AllowNull()]
         [System.Collections.IDictionary]
-        $Scoring = $null
+        $Scoring = $null,
+
+        [Parameter()]
+        [ValidateNotNullOrEmpty()]
+        [System.String]
+        $SettingName = 'Collectors.Exclude'
     )
 
     # In the order of the reports. A collector can give several signals, and each signal its own examples.
@@ -79,11 +88,11 @@
             $excludeValue = $Settings['Exclude']
             if ($excludeValue -is [System.Collections.IDictionary] -or
                 ($excludeValue -isnot [System.String] -and $excludeValue -isnot [System.Collections.IEnumerable])) {
-                throw 'Collectors.Exclude must be a list of signal names, for example @(''FileVersionCount'', ''CheckedOutFileCount'').'
+                throw ('{0} must be a list of signal names, for example @(''FileVersionCount'', ''CheckedOutFileCount'').' -f $SettingName)
             }
             foreach ($entry in @($excludeValue)) {
                 if ($entry -isnot [System.String] -or [System.String]::IsNullOrWhiteSpace($entry)) {
-                    throw 'Collectors.Exclude must be a list of signal names, for example @(''FileVersionCount'', ''CheckedOutFileCount'').'
+                    throw ('{0} must be a list of signal names, for example @(''FileVersionCount'', ''CheckedOutFileCount'').' -f $SettingName)
                 }
                 $requested.Add($entry.Trim())
             }
@@ -97,11 +106,11 @@
     foreach ($requestedName in $requested) {
         $mandatoryName = $mandatory | Where-Object { $_.Equals($requestedName, [System.StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
         if ($mandatoryName) {
-            throw ('Collectors.Exclude cannot skip {0}: it is mandatory, because it is cheap to collect and it is the core of the assessment.' -f $mandatoryName)
+            throw ('{0} cannot skip {1}: it is mandatory, because it is cheap to collect and it is the core of the assessment.' -f $SettingName, $mandatoryName)
         }
         $entry = $catalog | Where-Object { $_.Name.Equals($requestedName, [System.StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
         if ($null -eq $entry) {
-            throw ('Collectors.Exclude names ''{0}'', which is not a collector that can be skipped. Check the name; the collectors that can be skipped are: {1}.' -f $requestedName, $supportedText)
+            throw ('{0} names ''{1}'', which is not a collector that can be skipped. Check the name; the collectors that can be skipped are: {2}.' -f $SettingName, $requestedName, $supportedText)
         }
         $entryByName[$entry.Name] = $entry
     }

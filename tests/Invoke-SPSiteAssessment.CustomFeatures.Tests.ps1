@@ -22,6 +22,16 @@ Describe 'Invoke-SPSiteAssessment custom farm features' {
         $name[$before.Count] | Should -BeExactly 'CustomFeatureCatalog'
     }
 
+    It 'puts the light scan section after the catalog, as the last parameter, for the same reason' {
+        $name = InModuleScope SPSSiteInventory.Common {
+            $common = @('Verbose', 'Debug', 'ErrorAction', 'WarningAction', 'InformationAction', 'ProgressAction', 'ErrorVariable', 'WarningVariable', 'InformationVariable', 'OutVariable', 'OutBuffer', 'PipelineVariable', 'WhatIf', 'Confirm')
+            @((Get-Command -Name Invoke-SPSiteAssessment).Parameters.Keys | Where-Object { $common -notcontains $_ })
+        }
+
+        $name[$name.Count - 2] | Should -BeExactly 'CustomFeatureCatalog'
+        $name[$name.Count - 1] | Should -BeExactly 'LightScan'
+    }
+
     BeforeEach {
         InModuleScope SPSSiteInventory.Common {
             Mock Get-SPSite {

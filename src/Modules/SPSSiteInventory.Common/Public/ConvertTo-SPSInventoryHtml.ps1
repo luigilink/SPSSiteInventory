@@ -902,7 +902,22 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
                 Sort-Object -Property @{ Expression = { $notCollectedTotal[$_] }; Descending = $true }, @{ Expression = { $_ } } |
                 ForEach-Object { '{0} ({1})' -f $_, $notCollectedTotal[$_] }
         ) -join ', '
-        [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) did not collect some signals (shown as &quot;Not collected&quot; in the detail of the site collection and empty in the CSV and JSON files): {1}. A signal that was not collected is not a 0: nobody looked, so the site collections that have it are not counted in the risk indicators and the score does not include it. Remove the signal from Collectors.Exclude in the settings to collect it.</div>' -f $notCollectedSiteCount, (ConvertTo-SPSHtmlText -Value $notCollectedText)))
+        [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) did not collect some signals (shown as &quot;Not collected&quot; in the detail of the site collection and empty in the CSV and JSON files): {1}. A signal that was not collected is not a 0: nobody looked, so the site collections that have it are not counted in the risk indicators and the score does not include it. Remove the signal from Collectors.Exclude (or from LightScan.Exclude) in the settings to collect it.</div>' -f $notCollectedSiteCount, (ConvertTo-SPSHtmlText -Value $notCollectedText)))
+    }
+    # A site collection that reached the size of the light profile (LightScan in the settings) was read without some collectors.
+    $lightScanSiteCount = 0
+    $lightScanSize = 0.0
+    foreach ($lightScanSite in $siteRecords) {
+        if ([string]$lightScanSite.ScanProfile -ne 'Light') { continue }
+        $lightScanSiteCount++
+        if ($null -ne $lightScanSite.SizeGB) {
+            try { $lightScanSize += [double]$lightScanSite.SizeGB }
+            catch { Write-Verbose -Message "Ignoring non-numeric SizeGB '$($lightScanSite.SizeGB)': $($_.Exception.Message)" }
+        }
+    }
+    if ($lightScanSiteCount -gt 0) {
+        $lightScanShare = if ($totalSize -gt 0) { [math]::Round(($lightScanSize / $totalSize) * 100, 1) } else { 0 }
+        [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) were read with the light profile (LightScan in the settings), because of their size: they hold <strong>{1} GB</strong> ({2}% of the content) and were read without some collectors, so the signals of those collectors are not collected there (shown as &quot;Not collected&quot; in the detail of the site collection). Raise AboveSizeGB, or remove the collector from LightScan.Exclude, in the settings to collect them.</div>' -f $lightScanSiteCount, (ConvertTo-SPSHtmlText -Value (ConvertTo-SPSSizeText -SizeGB $lightScanSize)), ([double]$lightScanShare).ToString('0.#', $invariant)))
     }
     $excludedParts = @()
     if ($ExcludedPersonalSiteCount -gt 0) {
