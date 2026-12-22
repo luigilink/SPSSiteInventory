@@ -136,6 +136,27 @@
     # }
 
     # -------------------------------------------------------------------------------
+    # WebReport (optional)
+    #
+    # The inventory has one row for each site collection, and a subsite only shows as a count and a
+    # few examples. A migration that gives every subsite a site of its own needs one row for each
+    # web. WebReport.Enabled = $true turns on the web report: after the assessment, the scan reads the
+    # webs of every site collection a second time, and writes the *-webs-* CSV and JSON files, with one
+    # row for each web (the root web included): its URL, its title, its depth and its parent, its
+    # template and language, whether it has unique permissions, the date of its last item, its lists
+    # and libraries, and the custom farm features that it activates. The report is not in the HTML
+    # report, and the size of a web is not read. The log gives the time that each site collection
+    # took, and the slowest webs.
+    #
+    # The value must be $true or $false, and a setting other than Enabled is rejected, so that a
+    # misspelled setting does not leave the report off. Leave the section out (the default) to read
+    # the webs once, as in the earlier versions.
+    # -------------------------------------------------------------------------------
+    # WebReport = @{
+    #     Enabled = $true
+    # }
+
+    # -------------------------------------------------------------------------------
     # Site-template parity rules (SMAT P0 scope)
     #
     # SPSSiteInventory maps each root-web template to:

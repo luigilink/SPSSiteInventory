@@ -14,7 +14,7 @@
         below the site collection, so that the caller can mark its inventory partial instead of
         counting a wrong depth.
 
-        Private because it is an implementation detail of Get-SPSSiteCustomization.
+        Private because it is an implementation detail of Get-SPSSiteCustomization and Get-SPSWebInventory.
 
         .PARAMETER SiteUrl
         The absolute URL of the site collection, for example https://intranet/sites/hr.

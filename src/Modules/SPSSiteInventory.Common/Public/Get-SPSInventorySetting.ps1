@@ -23,7 +23,9 @@
         and so are Workflow2010Count and InfoPathFormCount, which are mandatory). And the optional
         EventReceivers section: it must be a hashtable and its IgnoreAssemblies list must name the
         assemblies whose event receivers are not counted (an empty entry, one made only of wildcards
-        and one that is not a valid pattern are rejected).
+        and one that is not a valid pattern are rejected). And the optional WebReport section: it must
+        be a hashtable, its only setting is Enabled, and it must be $true or $false (a misspelled
+        setting is rejected, because it would otherwise leave the web report off without anybody knowing).
 
         .PARAMETER Path
         Full path to the settings .psd1 file.
@@ -114,6 +116,18 @@
         }
         try {
             $null = Get-SPSEventReceiverOption -Settings $settings['EventReceivers']
+        }
+        catch {
+            throw "Inventory settings file '$Path': $($_.Exception.Message)"
+        }
+    }
+
+    if ($settings.ContainsKey('WebReport')) {
+        if ($settings['WebReport'] -isnot [System.Collections.IDictionary]) {
+            throw "Inventory settings file '$Path': the 'WebReport' section must be a hashtable."
+        }
+        try {
+            $null = Get-SPSWebReportOption -Settings $settings['WebReport']
         }
         catch {
             throw "Inventory settings file '$Path': $($_.Exception.Message)"

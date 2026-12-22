@@ -13,12 +13,14 @@
     4. enumerates site collections (identity + volumetry);
     5. collects the customization signals of each site and reads the Business Connectivity
        Services (BCS) definitions, the Secure Store target applications and the profile property
-       mappings of the farm;
+       mappings of the farm; with WebReport.Enabled in the settings, it also reads the webs of
+       every site collection, for the web report;
     6. scores each site from 1 (Simple) to 4 (Blocking) and assigns a migration wave; with
        TargetMode = 'SharePointOnPrem' in the settings, the same four categories read as
        Modern-ready, Light remediation, Rebuild (SPFx) and Blocked;
     7. exports the scored inventory to CSV, JSON and a self-contained HTML report, the
-       farm-solution map to its own CSV and JSON, and the inspected packages to theirs, in the
+       farm-solution map to its own CSV and JSON, and the inspected packages and the webs
+       (with WebReport.Enabled) to theirs, in the
        OutputFolder of the settings, or in a Reports folder next to this script when it is
        empty (the logs go to a Logs folder next to it). The folder is created when the run
        starts.
@@ -149,6 +151,20 @@ try {
     } $eventReceiverSettings
     if ($eventReceiverOption.IgnoreAssemblies.Count -gt 0) {
         Add-SPSInventoryEvent -Message ("Ignored event receivers (EventReceivers.IgnoreAssemblies): {0}. The receivers of these assemblies are not counted in EventReceivers and not in the score; the event receivers report lists them as ignored." -f ($eventReceiverOption.IgnoreAssemblies -join ', ')) -Level Information
+    }
+
+    $webReportSettings = if ($settings.ContainsKey('WebReport')) {
+        $settings.WebReport
+    }
+    else {
+        @{}
+    }
+    $webReportOption = & $commonModule {
+        param ($WebReportSettings)
+        Get-SPSWebReportOption -Settings $WebReportSettings
+    } $webReportSettings
+    if ($webReportOption.Enabled) {
+        Add-SPSInventoryEvent -Message 'Web report (WebReport.Enabled): after the assessment, the scan reads the webs of every site collection again, and the *-webs-* files have a row for each web. The scan takes longer on a farm with many webs.' -Level Information
     }
 
     # The folder is created now, so that one that cannot be created stops the run before the scan and not when the reports are written.
@@ -325,17 +341,20 @@ try {
     else {
         @{}
     }
+    # The features of the custom solutions are named (title, solution) in the features that each site collection and each web activate; the packages fill what the farm does not give.
+    $customFeatureCatalog = & $commonModule {
+        param ($SolutionMap, $SolutionPackage)
+        Get-SPSCustomFeatureCatalog -SolutionMap $SolutionMap -SolutionPackages $SolutionPackage
+    } @($solutionMap) $solutionPackages
     $assessment = & $commonModule {
-        param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $Scoring, $LargeContentThresholds, $PermissionLevels, $SharePointAlertSettings, $TargetMode, $SolutionPackage, $ExcludedCollector, $IgnoredEventReceiverAssembly, $SolutionMap)
+        param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $Scoring, $LargeContentThresholds, $PermissionLevels, $SharePointAlertSettings, $TargetMode, $SolutionPackage, $ExcludedCollector, $IgnoredEventReceiverAssembly, $CustomFeatureCatalog)
         # With inspected packages, each custom event receiver is matched to the solution that ships its assembly; without, the rows say that it was not checked.
         $solutionAssemblyIndex = $null
         if (@($SolutionPackage).Count -gt 0) {
             $solutionAssemblyIndex = Get-SPSSolutionAssemblyIndex -SolutionPackages $SolutionPackage
         }
-        # The features of the custom solutions are named (title, solution) in the features that each site collection activates; the packages fill what the farm does not give.
-        $customFeatureCatalog = Get-SPSCustomFeatureCatalog -SolutionMap $SolutionMap -SolutionPackages $SolutionPackage
-        Invoke-SPSiteAssessment -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -Scoring $Scoring -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings         -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -SolutionAssemblyIndex $solutionAssemblyIndex -TargetMode $TargetMode -CustomFeatureCatalog $customFeatureCatalog
-    } $inventory $customFeatureId $fullTrustFeatureId $settings.Scoring $largeContentThresholds $permissionLevels $sharePointAlertSettings $targetMode $solutionPackages $collectorOption.Exclude $eventReceiverOption.IgnoreAssemblies @($solutionMap)
+        Invoke-SPSiteAssessment -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -Scoring $Scoring -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings         -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -SolutionAssemblyIndex $solutionAssemblyIndex -TargetMode $TargetMode -CustomFeatureCatalog $CustomFeatureCatalog
+    } $inventory $customFeatureId $fullTrustFeatureId $settings.Scoring $largeContentThresholds $permissionLevels $sharePointAlertSettings $targetMode $solutionPackages $collectorOption.Exclude $eventReceiverOption.IgnoreAssemblies $customFeatureCatalog
     & $endPhase 'Collecting the customization signals' ('{0} site collection(s)' -f @($assessment.SiteDuration).Count)
     $scored = @($assessment.Inventory)
     $contentTypes = @($assessment.ContentTypes)
@@ -387,6 +406,16 @@ try {
     }
     $scored = @(Group-SPSMigrationWave -InputObject $scored -MigrationWaves $waves)
     & $endPhase 'Processing the assessment results'
+
+    # The web report is opt-in: one row for each web of each site collection, in a pass of its own after the assessment.
+    $webReport = $null
+    if ($webReportOption.Enabled) {
+        $webReport = & $commonModule {
+            param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $CustomFeatureCatalog)
+            Invoke-SPSWebReport -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -CustomFeatureCatalog $CustomFeatureCatalog
+        } $inventory $customFeatureId $fullTrustFeatureId $customFeatureCatalog
+        & $endPhase 'Reading the webs' ('{0} web(s) in {1} site collection(s)' -f $webReport.WebCount, $webReport.SiteCollectionCount)
+    }
 
     # BCS definitions are farm-wide; a failure here must not stop the site report.
     Add-SPSInventoryEvent -Message 'Reading Business Connectivity Services definitions.' -Level Information
@@ -447,7 +476,12 @@ try {
     if ($solutionPackages.Count -gt 0) {
         $packageExportParams['SolutionPackages'] = @($solutionPackages)
     }
-    $output = Export-SPSInventoryReport -InputObject @($scored) -OutputFolder $outputFolder.Path -BaseName ('SPSSiteInventory-' + $settings.EnvName) -EnvName $settings.EnvName -SolutionMap @($solutionMap) -ContentTypes $contentTypes -ManagedMetadataLists $managedMetadataLists -ExternalLists $externalLists -SharePointAlerts $sharePointAlerts -EventReceiverClasses $eventReceiverClasses -WorkflowAssociations $workflowAssociations -CustomFarmFeatures $customFarmFeatures -BcsApplications @($bcs.Applications) -BcsInventoryComplete ([bool]$bcs.Complete) -SecureStoreApplications @($secureStore.Applications) -SecureStoreInventoryComplete ([bool]$secureStore.Complete) -ProfilePropertyMappings @($profileMappings.Mappings) -ProfileInventoryComplete ([bool]$profileMappings.Complete) -SolutionJsonPath $solutionOutput.JsonPath -ExcludedPersonalSiteCount ([int]$exclusion.PersonalSites) -ExcludedSiteMasterCount ([int]$exclusion.SiteMasters) -HtmlSplitThreshold $reportOption.HtmlSplitThreshold -HtmlRowsPerPage $reportOption.HtmlRowsPerPage -TargetMode $targetMode -Timing $scanTiming @packageExportParams
+    # The web files exist only when the web report is on: a farm that did not ask for it gets no empty file.
+    $webExportParams = @{}
+    if ($null -ne $webReport) {
+        $webExportParams['Webs'] = @($webReport.Webs)
+    }
+    $output = Export-SPSInventoryReport -InputObject @($scored) -OutputFolder $outputFolder.Path -BaseName ('SPSSiteInventory-' + $settings.EnvName) -EnvName $settings.EnvName -SolutionMap @($solutionMap) -ContentTypes $contentTypes -ManagedMetadataLists $managedMetadataLists -ExternalLists $externalLists -SharePointAlerts $sharePointAlerts -EventReceiverClasses $eventReceiverClasses -WorkflowAssociations $workflowAssociations -CustomFarmFeatures $customFarmFeatures -BcsApplications @($bcs.Applications) -BcsInventoryComplete ([bool]$bcs.Complete) -SecureStoreApplications @($secureStore.Applications) -SecureStoreInventoryComplete ([bool]$secureStore.Complete) -ProfilePropertyMappings @($profileMappings.Mappings) -ProfileInventoryComplete ([bool]$profileMappings.Complete) -SolutionJsonPath $solutionOutput.JsonPath -ExcludedPersonalSiteCount ([int]$exclusion.PersonalSites) -ExcludedSiteMasterCount ([int]$exclusion.SiteMasters) -HtmlSplitThreshold $reportOption.HtmlSplitThreshold -HtmlRowsPerPage $reportOption.HtmlRowsPerPage @webExportParams -TargetMode $targetMode -Timing $scanTiming @packageExportParams
     & $endPhase 'Writing the reports'
 
     Add-SPSInventoryEvent -Message "Inventory complete. CSV: $($output.CsvPath) | JSON: $($output.JsonPath) | HTML: $($output.HtmlPath)" -Level Information
@@ -466,6 +500,9 @@ try {
     Add-SPSInventoryEvent -Message "Event receiver report. CSV: $($output.EventReceiversCsvPath) | JSON: $($output.EventReceiversJsonPath)" -Level Information
     Add-SPSInventoryEvent -Message "Workflow association report. CSV: $($output.WorkflowAssociationsCsvPath) | JSON: $($output.WorkflowAssociationsJsonPath)" -Level Information
     Add-SPSInventoryEvent -Message "Custom farm feature report. CSV: $($output.CustomFarmFeaturesCsvPath) | JSON: $($output.CustomFarmFeaturesJsonPath)" -Level Information
+    if ($null -ne $webReport) {
+        Add-SPSInventoryEvent -Message "Web report. CSV: $($output.WebsCsvPath) | JSON: $($output.WebsJsonPath)" -Level Information
+    }
     if ($solutionPackages.Count -gt 0) {
         Add-SPSInventoryEvent -Message "Solution package report. CSV: $($output.SolutionPackagesCsvPath) | Assemblies: $($output.SolutionAssembliesCsvPath) | JSON: $($output.SolutionPackagesJsonPath)" -Level Information
     }
