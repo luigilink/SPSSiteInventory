@@ -270,7 +270,10 @@ Large-content parity signals are threshold-driven:
 - `LargeListCount` — lists at or above `LargeContentThresholds.LargeListItemCount`.
 - `LargeListViewCount` — views whose row limit is at or above
   `LargeContentThresholds.LargeListViewRowLimit` on large lists.
-- `CheckedOutFileCount` — checked-out files detected in document libraries.
+- `CheckedOutFileCount` — checked-out files detected in document libraries. At most
+  `LargeContentThresholds.MaxItemsForCheckedOutFileScanPerLibrary` files are read in each library; when it is
+  reached, the count is a lower bound (`CheckedOutFileCount` is then in `LowerBoundSignals`) and a warning
+  says where the scan stopped, but the site collection is not marked partial.
 - `FileVersionCount` — files whose version count is at or above
   `LargeContentThresholds.FileVersionCount`.
 - `LargeExcelFileCount` — Excel workbooks (`.xlsx`) in document libraries (the system catalogs
@@ -848,6 +851,7 @@ LargeContentThresholds = @{
     LargeListItemCount = 5000
     LargeListViewRowLimit = 5000
     CheckedOutFileCount = 1
+    MaxItemsForCheckedOutFileScanPerLibrary = 2000
     FileVersionCount = 50
     MaxItemsForVersionScanPerLibrary = 2000
     MaxItemsForPublishingPageScanPerLibrary = 2000
@@ -874,6 +878,13 @@ rows, `MaxAlertRowsPerSite`, is not of that kind: the count stays exact and the 
 - `LargeListViewRowLimit` — minimum view row limit for `LargeListViewCount`.
 - `CheckedOutFileCount` — minimum checked-out files in a library before it is surfaced
   in examples (site-wide checked-out files are always counted).
+- `MaxItemsForCheckedOutFileScanPerLibrary` — cap for the checked-out files read in each document
+  library (2000 by default), so that the time spent on a library that has a lot of them is bounded. The
+  files that SharePoint lists as checked out and the files that a query finds are kept together, each file
+  once, up to the cap. When a library has more, the count is a lower bound (`CheckedOutFileCount` is then in
+  `LowerBoundSignals`), the example of that library says "at least", a warning says where the scan
+  stopped, and the site collection is not marked partial. The cap limits the files that are read, not the
+  search that finds them: to skip the scan altogether, see `Collectors.Exclude` below.
 - `FileVersionCount` — minimum file-version count for `FileVersionCount`.
 - `MaxItemsForVersionScanPerLibrary` — cap for per-library file-version scanning.
   When the cap is reached, `FileVersionCount` is a lower bound (it is then in `LowerBoundSignals`), a
@@ -940,7 +951,7 @@ that can be skipped.
 | Name | What the collector does |
 | --- | --- |
 | `FileVersionCount` | Reads the versions of the files of every document library (up to `MaxItemsForVersionScanPerLibrary` per library). |
-| `CheckedOutFileCount` | Pages through every document library to find the checked-out files. |
+| `CheckedOutFileCount` | Pages through every document library to find the checked-out files (up to `MaxItemsForCheckedOutFileScanPerLibrary` per library). |
 | `HtmlFileCount` | Counts the `.htm` and `.html` files (only collected in a web application with Permissive browser file handling). |
 | `LargeExcelFileCount` | Reads the size of the Excel workbooks of every document library. |
 | `AudienceTargetedListCount` or `AudienceTargetedItemCount` | Reads the Target Audiences column of the lists that have it. One scan gives both counts, so either name skips it and both counts are not collected. |

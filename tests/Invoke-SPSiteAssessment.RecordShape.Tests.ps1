@@ -79,7 +79,7 @@ Describe 'The inventory record' {
         $assignment | Should -HaveCount 1
         $name = @($assignment[0].FindAll({ param ($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $node.Parent -is [System.Management.Automation.Language.ArrayLiteralAst] }, $true) | ForEach-Object { [System.String]$_.Value })
 
-        $name | Should -Be @('FileVersionCount', 'PublishingPageLayoutCount', 'ScriptWebPartCount', 'HtmlFileCount', 'LargeExcelFileCount', 'AudienceTargetedListCount', 'AudienceTargetedItemCount', 'SiteNotebookCount')
+        $name | Should -Be @('CheckedOutFileCount', 'FileVersionCount', 'PublishingPageLayoutCount', 'ScriptWebPartCount', 'HtmlFileCount', 'LargeExcelFileCount', 'AudienceTargetedListCount', 'AudienceTargetedItemCount', 'SiteNotebookCount')
         foreach ($signal in $name) {
             $script:Record[0] | Should -Contain $signal -Because "$signal is named in LowerBoundSignals, so it must be a field of the record"
         }

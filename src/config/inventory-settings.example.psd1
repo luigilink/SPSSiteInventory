@@ -55,7 +55,9 @@
     # and wave. MaxItemsForPublishingPageScanPerLibrary applies the same cap to the
     # page-layout scan of publishing Pages libraries, and MaxItemsForHtmlFileScanPerLibrary
     # to the .htm/.html file count (collected only in web applications that use Permissive
-    # browser file handling). A scan that cannot read still marks the site partial.
+    # browser file handling), and MaxItemsForCheckedOutFileScanPerLibrary to the checked-out
+    # files that CheckedOutFileCount reads in each document library, so that the time spent on
+    # a library that has a lot of them is bounded. A scan that cannot read still marks the site partial.
     #
     # ScriptWebPartCount reads the web parts of the home page of each web and of the pages of
     # its Site Pages and Pages libraries: MaxItemsForWebPartScanPerLibrary caps how many pages
@@ -80,6 +82,7 @@
         LargeListItemCount = 5000
         LargeListViewRowLimit = 5000
         CheckedOutFileCount = 1
+        MaxItemsForCheckedOutFileScanPerLibrary = 2000
         FileVersionCount = 50
         MaxItemsForVersionScanPerLibrary = 2000
         MaxItemsForPublishingPageScanPerLibrary = 2000
