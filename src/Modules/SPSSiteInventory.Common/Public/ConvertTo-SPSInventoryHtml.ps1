@@ -425,16 +425,38 @@
         @{ Key = 'site-notebook'; Label = 'Sites with a site notebook'; Short = 'a site notebook'; Alert = 'SiteNotebook'; Test = { param($r) [int]$r.SiteNotebookCount -gt 0 } }
         @{ Key = 'profile-page'; Label = 'Sites with a customized profile page'; Short = 'a customized profile page'; Alert = 'CustomizedProfilePage'; Test = { param($r) [int]$r.CustomizedProfilePageCount -gt 0 } }
     )
+    # A record can say that a signal was not collected (NotCollectedSignals): nobody looked, so it is not known
+    # whether the site collection has what the signal measures, which is not the same as "it has none". The
+    # signals that an indicator reads are the members of $r in its test.
+    foreach ($indicator in $riskIndicators) {
+        $indicator['Signal'] = @(
+            $indicator.Test.Ast.FindAll({
+                    param ($node)
+                    $node -is [System.Management.Automation.Language.MemberExpressionAst] -and
+                    $node.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                    $node.Expression.VariablePath.UserPath -eq 'r' -and
+                    $node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]
+                }, $true) | ForEach-Object { $_.Member.Value } | Select-Object -Unique
+        )
+    }
     $riskCounts = @{}
-    foreach ($indicator in $riskIndicators) { $riskCounts[$indicator.Key] = 0 }
+    $riskUnknown = @{}
+    foreach ($indicator in $riskIndicators) {
+        $riskCounts[$indicator.Key] = 0
+        $riskUnknown[$indicator.Key] = 0
+    }
     $taggedRecords = [System.Collections.Generic.List[System.Object]]::new()
     foreach ($record in $records) {
         $tags = [System.Collections.Generic.List[System.String]]::new()
         if ($record.InventoryScope -ne 'WebApplication') {
+            $notCollectedHere = if ([System.String]::IsNullOrWhiteSpace([System.String]$record.NotCollectedSignals)) { @() } else { @(Get-SPSNotCollectedSignalName -Value $record.NotCollectedSignals) }
             foreach ($indicator in $riskIndicators) {
                 if (& $indicator.Test $record) {
                     $tags.Add($indicator.Key)
                     $riskCounts[$indicator.Key]++
+                }
+                elseif (@($indicator.Signal | Where-Object { $notCollectedHere -contains $_ }).Count -gt 0) {
+                    $riskUnknown[$indicator.Key]++
                 }
             }
         }
@@ -444,7 +466,7 @@
         for ($index = 0; $index -lt $riskIndicators.Count; $index++) {
             $indicator = $riskIndicators[$index]
             $severity = if ($indicator.Alert) { [string]$alertCatalog[$indicator.Alert].Severity } else { [string]$indicator.Severity }
-            [PSCustomObject]@{ Key = $indicator.Key; Label = $indicator.Label; Short = $indicator.Short; Severity = $severity; Count = $riskCounts[$indicator.Key]; Order = $index }
+            [PSCustomObject]@{ Key = $indicator.Key; Label = $indicator.Label; Short = $indicator.Short; Severity = $severity; Count = $riskCounts[$indicator.Key]; Unknown = $riskUnknown[$indicator.Key]; Order = $index }
         }
     )
 
@@ -842,6 +864,26 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
         ) -join ', '
         [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) reached the cap of a scan, so some counts are lower bounds there (shown as &quot;at least&quot; in the detail of the site collection): {1}. A cap alone does not make a site collection partial or change its category and wave; raise the caps of LargeContentThresholds to read more.</div>' -f $lowerBoundSiteCount, (ConvertTo-SPSHtmlText -Value $lowerBoundText)))
     }
+    # A collector that the operator skipped (Collectors.Exclude) leaves a signal that was not collected: it is not a 0.
+    $notCollectedSiteCount = 0
+    $notCollectedTotal = @{}
+    foreach ($notCollectedSite in $siteRecords) {
+        $notCollectedName = @(Get-SPSNotCollectedSignalName -Value $notCollectedSite.NotCollectedSignals)
+        if ($notCollectedName.Count -gt 0) {
+            $notCollectedSiteCount++
+            foreach ($name in $notCollectedName) {
+                $notCollectedTotal[$name] = 1 + [int]$notCollectedTotal[$name]
+            }
+        }
+    }
+    if ($notCollectedSiteCount -gt 0) {
+        $notCollectedText = @(
+            $notCollectedTotal.Keys |
+                Sort-Object -Property @{ Expression = { $notCollectedTotal[$_] }; Descending = $true }, @{ Expression = { $_ } } |
+                ForEach-Object { '{0} ({1})' -f $_, $notCollectedTotal[$_] }
+        ) -join ', '
+        [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) did not collect some signals (shown as &quot;Not collected&quot; in the detail of the site collection and empty in the CSV and JSON files): {1}. A signal that was not collected is not a 0: nobody looked, so the site collections that have it are not counted in the risk indicators and the score does not include it. Remove the signal from Collectors.Exclude in the settings to collect it.</div>' -f $notCollectedSiteCount, (ConvertTo-SPSHtmlText -Value $notCollectedText)))
+    }
     $excludedParts = @()
     if ($ExcludedPersonalSiteCount -gt 0) {
         $excludedParts += '<strong>{0}</strong> personal site(s)' -f $ExcludedPersonalSiteCount
@@ -884,25 +926,39 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
             [void]$sb.AppendLine('<div class="risk-group">')
             [void]$sb.AppendLine(('<div class="risk-head"><span class="pill {0}">{1}</span> {2}</div>' -f $severityMeta[$severityName].Pill, $severityName, $severityMeta[$severityName].Meaning))
             foreach ($row in $severityRows) {
-                $share = [math]::Round(100 * $row.Count / $total, 1)
+                # The site collections that did not collect the signal are left out of the share: nobody looked there.
+                $share = [math]::Round(100 * $row.Count / ($total - $row.Unknown), 1)
                 $barWidth = [math]::Max($share, 1)
+                $unknownNote = if ($row.Unknown -gt 0) { ' <span class="muted">({0} not collected, left out of the share)</span>' -f $row.Unknown } else { '' }
                 # The page of a split report that an indicator opens is known once the tables are built: a placeholder stands for it until then.
                 $riskOpen = if ($splitReport) { '<a class="risk sev-{0}" data-ind="{1}" href="@@IND-PAGE:{1}@@#ind={1}">' } else { '<button type="button" class="risk sev-{0}" data-ind="{1}" aria-pressed="false">' }
                 $riskClose = if ($splitReport) { '</a>' } else { '</button>' }
-                $riskRowTemplate = $riskOpen + '<span class="risk-label">{2}</span><span class="risk-bar"><span style="width:{3}%"></span></span><span class="risk-count"><strong>{4}</strong> <span class="muted">{5}%</span></span>' + $riskClose
+                $riskRowTemplate = $riskOpen + '<span class="risk-label">{2}{6}</span><span class="risk-bar"><span style="width:{3}%"></span></span><span class="risk-count"><strong>{4}</strong> <span class="muted">{5}%</span></span>' + $riskClose
                 [void]$sb.AppendLine(($riskRowTemplate -f
                     $severityName.ToLowerInvariant(),
                     $row.Key,
                     (ConvertTo-SPSHtmlText -Value $row.Label),
                     $barWidth.ToString('0.#', $invariant),
                     $row.Count,
-                    $share.ToString('0.#', $invariant)))
+                    $share.ToString('0.#', $invariant),
+                    $unknownNote))
             }
             [void]$sb.AppendLine('</div>')
         }
-        $quietRows = @($riskRows | Where-Object { $_.Count -eq 0 })
+        $quietRows = @($riskRows | Where-Object { $_.Count -eq 0 -and $_.Unknown -eq 0 })
         if ($quietRows.Count -gt 0) {
             [void]$sb.AppendLine(('<p class="risk-none">No site collection has: {0}.</p>' -f ((@($quietRows | ForEach-Object { ConvertTo-SPSHtmlText -Value $_.Short })) -join ', ')))
+        }
+        # A signal that was not collected cannot say that no site collection has it.
+        $unknownRows = @($riskRows | Where-Object { $_.Count -eq 0 -and $_.Unknown -gt 0 })
+        if ($unknownRows.Count -gt 0) {
+            $unknownText = @(
+                foreach ($unknownRow in $unknownRows) {
+                    if ($unknownRow.Unknown -ge $total) { '{0} (all {1})' -f (ConvertTo-SPSHtmlText -Value $unknownRow.Short), $total }
+                    else { '{0} ({1} of {2}; none of the others has it)' -f (ConvertTo-SPSHtmlText -Value $unknownRow.Short), $unknownRow.Unknown, $total }
+                }
+            ) -join ', '
+            [void]$sb.AppendLine(('<p class="risk-none">Not collected, so not known: {0}.</p>' -f $unknownText))
         }
     }
     [void]$sb.AppendLine('</div>')

@@ -10,7 +10,9 @@
         set, a lock, a review that is required or an inventory that is incomplete. A signal
         that is at zero is left out instead of being repeated on every row. A count that is
         a lower bound, because its scan reached its cap (the LowerBoundSignals column), is
-        shown as "at least" the number.
+        shown as "at least" the number. A signal that was not collected (the NotCollectedSignals column, for
+        example because the operator skipped its collector) is shown as "Not collected", whatever its count, so
+        that a missing count is never read as a 0 that was measured.
 
         Each signal has a Label, a Value (a number, Yes, or a short text) and a Detail (the
         examples or the reason that go with it, or an empty string). The signals come in a fixed
@@ -82,8 +84,14 @@
     }
     # The counts whose scan reached its cap, named by the LowerBoundSignals column of a record that has one.
     $lowerBound = @(Get-SPSLowerBoundSignalName -Value $Record.LowerBoundSignals)
+    # The counts that nobody collected, named by the NotCollectedSignals column of a record that has one.
+    $notCollected = @(Get-SPSNotCollectedSignalName -Value $Record.NotCollectedSignals)
     $count = {
         param([System.String]$Name, [System.String]$Label, [System.String]$DetailName)
+        if ($notCollected -contains $Name) {
+            & $add $Label 'Not collected' ''
+            return
+        }
         $value = & $number $Record.$Name
         if ($value -gt 0) {
             $detail = if ($DetailName) { [string]$Record.$DetailName } else { '' }
@@ -140,15 +148,24 @@
         & $add 'FBA configured' 'Unknown' ''
     }
 
-    # Workflows, forms and rights management.
+    # Workflows, forms and rights management. A count that was not collected says so, and the other one is kept.
     foreach ($version in @('2010', '2013')) {
-        $workflowCount = & $number $Record.("Workflow${version}Count")
-        $runningCount = & $number $Record.("Workflow${version}RunningInstanceCount")
-        if ($workflowCount -gt 0 -or $runningCount -gt 0) {
+        $workflowName = "Workflow${version}Count"
+        $runningName = "Workflow${version}RunningInstanceCount"
+        $workflowSkipped = $notCollected -contains $workflowName
+        $runningSkipped = $notCollected -contains $runningName
+        $workflowCount = & $number $Record.$workflowName
+        $runningCount = & $number $Record.$runningName
+        $workflowDetail = if ($version -eq '2010') { [string]$Record.Workflow2010Examples } else { '' }
+        if ($workflowSkipped -and $runningSkipped) {
+            & $add ('Workflow {0}' -f $version) 'Not collected' ''
+        }
+        elseif ($workflowSkipped -or $runningSkipped -or $workflowCount -gt 0 -or $runningCount -gt 0) {
             $parts = @()
-            if ($workflowCount -gt 0) { $parts += '{0} workflow(s)' -f (& $formatNumber $workflowCount) }
-            if ($runningCount -gt 0) { $parts += '{0} running instance(s)' -f (& $formatNumber $runningCount) }
-            $workflowDetail = if ($version -eq '2010') { [string]$Record.Workflow2010Examples } else { '' }
+            if ($workflowSkipped) { $parts += 'workflows not collected' }
+            elseif ($workflowCount -gt 0) { $parts += '{0} workflow(s)' -f (& $formatNumber $workflowCount) }
+            if ($runningSkipped) { $parts += 'running instances not collected' }
+            elseif ($runningCount -gt 0) { $parts += '{0} running instance(s)' -f (& $formatNumber $runningCount) }
             & $add ('Workflow {0}' -f $version) ($parts -join ', ') $workflowDetail
         }
     }

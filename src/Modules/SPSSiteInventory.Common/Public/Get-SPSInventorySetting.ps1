@@ -18,7 +18,9 @@
         default, also when the setting is missing) or 'SharePointOnPrem': the setting says whether
         the inventory prepares a migration to SharePoint Online or the modernization of the farm
         where it runs. A misspelled value is refused, because it would otherwise run as the default
-        without anybody having chosen it.
+        without anybody having chosen it. And the optional Collectors section: it must be a hashtable
+        and its Exclude list must name collectors that can be skipped (an unknown name is rejected,
+        and so are Workflow2010Count and InfoPathFormCount, which are mandatory).
 
         .PARAMETER Path
         Full path to the settings .psd1 file.
@@ -81,6 +83,22 @@
         }
         try {
             $null = Get-SPSScopeOption -Settings $settings['Scope']
+        }
+        catch {
+            throw "Inventory settings file '$Path': $($_.Exception.Message)"
+        }
+    }
+
+    if ($settings.ContainsKey('Collectors')) {
+        if ($settings['Collectors'] -isnot [System.Collections.IDictionary]) {
+            throw "Inventory settings file '$Path': the 'Collectors' section must be a hashtable."
+        }
+        $collectorScoring = $null
+        if ($settings['Scoring'] -is [System.Collections.IDictionary]) {
+            $collectorScoring = $settings['Scoring']
+        }
+        try {
+            $null = Get-SPSCollectorOption -Settings $settings['Collectors'] -Scoring $collectorScoring
         }
         catch {
             throw "Inventory settings file '$Path': $($_.Exception.Message)"
