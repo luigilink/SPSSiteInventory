@@ -148,15 +148,24 @@
         & $add 'FBA configured' 'Unknown' ''
     }
 
-    # Workflows, forms and rights management.
+    # Workflows, forms and rights management. A count that was not collected says so, and the other one is kept.
     foreach ($version in @('2010', '2013')) {
-        $workflowCount = & $number $Record.("Workflow${version}Count")
-        $runningCount = & $number $Record.("Workflow${version}RunningInstanceCount")
-        if ($workflowCount -gt 0 -or $runningCount -gt 0) {
+        $workflowName = "Workflow${version}Count"
+        $runningName = "Workflow${version}RunningInstanceCount"
+        $workflowSkipped = $notCollected -contains $workflowName
+        $runningSkipped = $notCollected -contains $runningName
+        $workflowCount = & $number $Record.$workflowName
+        $runningCount = & $number $Record.$runningName
+        $workflowDetail = if ($version -eq '2010') { [string]$Record.Workflow2010Examples } else { '' }
+        if ($workflowSkipped -and $runningSkipped) {
+            & $add ('Workflow {0}' -f $version) 'Not collected' ''
+        }
+        elseif ($workflowSkipped -or $runningSkipped -or $workflowCount -gt 0 -or $runningCount -gt 0) {
             $parts = @()
-            if ($workflowCount -gt 0) { $parts += '{0} workflow(s)' -f (& $formatNumber $workflowCount) }
-            if ($runningCount -gt 0) { $parts += '{0} running instance(s)' -f (& $formatNumber $runningCount) }
-            $workflowDetail = if ($version -eq '2010') { [string]$Record.Workflow2010Examples } else { '' }
+            if ($workflowSkipped) { $parts += 'workflows not collected' }
+            elseif ($workflowCount -gt 0) { $parts += '{0} workflow(s)' -f (& $formatNumber $workflowCount) }
+            if ($runningSkipped) { $parts += 'running instances not collected' }
+            elseif ($runningCount -gt 0) { $parts += '{0} running instance(s)' -f (& $formatNumber $runningCount) }
             & $add ('Workflow {0}' -f $version) ($parts -join ', ') $workflowDetail
         }
     }

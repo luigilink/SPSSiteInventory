@@ -957,7 +957,9 @@ never means "not looked at" (the same way as `LowerBoundSignals` does for a scan
   `NotCollectedSignals` names the signal (see [Usage](Usage#signals-that-were-not-collected));
 - the HTML report shows the signal as "Not collected" in the detail of the site collection, and its
   summary box says how many site collections did not collect which signals; those site collections
-  are not counted in the risk indicators of the signal;
+  are left out of the share of the risk indicator of the signal (the row says how many), and an
+  indicator that no site collection raises is listed as "Not collected, so not known" and not as one
+  that no site collection has;
 - the reasons of the score say `not collected: <signal> (not scored)` for a skipped signal that has a
   weight or is blocking, so that the score and the category are not read as if it had been checked.
 
