@@ -24,7 +24,10 @@
         A property that cannot be read is left empty ($null) and the row is partial: WebInventoryComplete is
         False and WebInventoryWarnings says why, so an unreadable value is never reported as an empty one (no
         list, no unique permissions, no custom feature). One web that fails gives its row and does not stop the
-        others. A site collection whose webs cannot be listed at all gives the rows that were read and a warning.
+        others. When the enumeration of the webs stops after some of them, the function returns the rows that it
+        read and warns. When no web can be listed at all, as for a site collection that is locked with NoAccess,
+        it raises an error: Invoke-SPSWebReport turns it into the row of the site collection (see
+        Get-SPSWebFailureRow).
 
         The size of a web is not read: it would have to be added up from the files of its lists, which costs
         as much as the scan of the site collection. The size of the site collection is in the inventory.
@@ -80,6 +83,12 @@
     $readFeature = $customFeatureSet.Count -gt 0 -or $fullTrustFeatureSet.Count -gt 0
     $invariant = [System.Globalization.CultureInfo]::InvariantCulture
     $row = [System.Collections.Generic.List[System.Object]]::new()
+    # An error of SharePoint can have line breaks (a site collection locked with NoAccess says "...blocked.", a blank line, then "Please
+    # contact the administrator..."): what goes in a cell of the report and in the log is one line.
+    $oneLine = {
+        param ([System.String]$Text)
+        ($Text -replace '\s+', ' ').Trim()
+    }
 
     try {
         $siteWebs = $Site.AllWebs
@@ -114,7 +123,7 @@
                         $value[$propertyName] = Get-SPSPropertyValue -InputObject $web -Name $propertyName
                     }
                     catch {
-                        $warning.Add(('{0} could not be read: {1}' -f $propertyName, $_.Exception.Message))
+                        $warning.Add(('{0} could not be read: {1}' -f $propertyName, (& $oneLine $_.Exception.Message)))
                     }
                 }
 
@@ -158,7 +167,7 @@
                     }
                 }
                 catch {
-                    $warning.Add(('IsAppWeb could not be read: {0}' -f $_.Exception.Message))
+                    $warning.Add(('IsAppWeb could not be read: {0}' -f (& $oneLine $_.Exception.Message)))
                 }
 
                 # The URL of an app web is on another host, so it is not below the site collection: it has no depth and no parent.
@@ -202,7 +211,7 @@
                     $libraryCount = $visibleLibrary
                 }
                 catch {
-                    $warning.Add(('The lists and libraries could not be counted: {0}' -f $_.Exception.Message))
+                    $warning.Add(('The lists and libraries could not be counted: {0}' -f (& $oneLine $_.Exception.Message)))
                 }
 
                 if ($readFeature) {
@@ -234,7 +243,7 @@
                         $featureCount = $null
                         $featureSolution = $null
                         $featureName = $null
-                        $warning.Add(('The custom farm features could not be read: {0}' -f $_.Exception.Message))
+                        $warning.Add(('The custom farm features could not be read: {0}' -f (& $oneLine $_.Exception.Message)))
                     }
                 }
                 else {
@@ -244,14 +253,14 @@
                 }
             }
             catch {
-                $warning.Add(('The web could not be read in full: {0}' -f $_.Exception.Message))
+                $warning.Add(('The web could not be read in full: {0}' -f (& $oneLine $_.Exception.Message)))
             }
             finally {
                 try {
                     $web.Dispose()
                 }
                 catch {
-                    $warning.Add(('The web could not be disposed of: {0}' -f $_.Exception.Message))
+                    $warning.Add(('The web could not be disposed of: {0}' -f (& $oneLine $_.Exception.Message)))
                 }
             }
 
@@ -281,7 +290,12 @@
         }
     }
     catch {
-        $null = Add-SPSInventoryEvent -Message ("The webs of site collection '{0}' could not be fully listed, {1} web(s) were read: {2}" -f $siteUrl, $row.Count, $_.Exception.Message) -Level Warning
+        $message = & $oneLine $_.Exception.Message
+        # Without a single row, the site collection would look like one without webs: the caller says so in the report.
+        if ($row.Count -eq 0) {
+            throw $message
+        }
+        $null = Add-SPSInventoryEvent -Message ("The webs of site collection '{0}' could not be fully listed, {1} web(s) were read: {2}" -f $siteUrl, $row.Count, $message) -Level Warning
     }
 
     $partialRow = @($row | Where-Object { -not $_.WebInventoryComplete })

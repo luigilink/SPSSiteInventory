@@ -113,6 +113,24 @@ Describe 'Export-SPSInventoryReport web report' {
         $json[0].HasUniquePermissions | Should -BeNullOrEmpty
     }
 
+    It 'writes the row of a site collection whose webs could not be listed with the same columns, empty cells in the CSV file and null values in the JSON file' {
+        $failure = & (Get-Module -Name SPSSiteInventory.Common) { Get-SPSWebFailureRow -SiteUrl 'https://intranet/sites/locked' -Message 'Access to this Web site has been blocked.' -Seconds 0.2 }
+        $output = Export-SPSInventoryReport -InputObject @($script:Site) -Webs @((New-Row), $failure) -OutputFolder (Join-Path $TestDrive 'failure') -BaseName 'Failure'
+
+        $csv = @(Import-Csv -Path $output.WebsCsvPath)
+        $csv | Should -HaveCount 2
+        @($csv[1].PSObject.Properties.Name) | Should -Be $script:Columns
+        $csv[1].WebUrl | Should -Be 'https://intranet/sites/locked'
+        $csv[1].Depth | Should -Be '0'
+        $csv[1].ListCount | Should -BeExactly ''
+        $csv[1].WebInventoryComplete | Should -BeExactly 'False'
+        $csv[1].WebInventoryWarnings | Should -Be 'The webs of the site collection could not be listed: Access to this Web site has been blocked.'
+        $json = @(Read-JsonRow -Path $output.WebsJsonPath)
+        $json[1].ListCount | Should -BeNullOrEmpty
+        $json[1].HasUniquePermissions | Should -BeNullOrEmpty
+        $json[1].WebInventoryComplete | Should -BeFalse
+    }
+
     It 'writes a valid empty report, with the columns, when the parameter is given with no row' {
         $output = Export-SPSInventoryReport -InputObject @($script:Site) -Webs @() -OutputFolder (Join-Path $TestDrive 'c') -BaseName 'Empty'
 

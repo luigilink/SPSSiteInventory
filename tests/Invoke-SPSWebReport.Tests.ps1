@@ -170,9 +170,15 @@ Describe 'Invoke-SPSWebReport' {
 
             $result = Invoke-SPSWebReport -Inventory $inventory
 
-            @($result.Webs | ForEach-Object { $_.WebUrl }) | Should -Be @('https://intranet/sites/b')
+            @($result.Webs | ForEach-Object { $_.WebUrl }) | Should -Be @('https://intranet/sites/denied', 'https://intranet/sites/b')
+            $result.WebCount | Should -Be 1
             $result.SiteCollectionCount | Should -Be 1
             $result.FailedSiteCollectionCount | Should -Be 1
+            $failure = @($result.Webs)[0]
+            $failure.SiteUrl | Should -Be 'https://intranet/sites/denied'
+            $failure.Depth | Should -Be 0
+            $failure.WebInventoryComplete | Should -BeFalse
+            $failure.WebInventoryWarnings | Should -Be 'The webs of the site collection could not be listed: Access denied'
             Should -Invoke Add-SPSInventoryEvent -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -match "^The webs of 'https://intranet/sites/denied' could not be read; continuing with the next site collection\. Access denied$" }
             # The log line of the site collection that failed says 0 webs, and no mismatch is reported on top of the failure.
             Should -Invoke Add-SPSInventoryEvent -Times 1 -Exactly -ParameterFilter { $Level -eq 'Information' -and $Message -match '^Webs of site collection 1/2 read in .*\(0 web\(s\)\)' }
@@ -190,9 +196,45 @@ Describe 'Invoke-SPSWebReport' {
 
             $result = Invoke-SPSWebReport -Inventory @([PSCustomObject]@{ Url = 'https://intranet/sites/gone' })
 
-            @($result.Webs) | Should -HaveCount 0
+            @($result.Webs) | Should -HaveCount 1
+            $result.WebCount | Should -Be 0
+            @($result.Webs)[0].WebInventoryWarnings | Should -Match "SharePoint did not return a site collection for 'https://intranet/sites/gone'\.$"
             $result.FailedSiteCollectionCount | Should -Be 1
             Should -Invoke Add-SPSInventoryEvent -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -match "SharePoint did not return a site collection for 'https://intranet/sites/gone'" }
+        }
+    }
+
+    It 'gives the row of a site collection whose webs cannot be listed, in one line, and does not take it for a web that was read' {
+        InModuleScope SPSSiteInventory.Common {
+            Mock Get-SPSite {
+                $site = [PSCustomObject]@{ Url = $Identity }
+                $site | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+                $site
+            }
+            Mock Get-SPSWebInventory {
+                if ($Site.Url -match '/locked$') { throw "Access to this Web site has been blocked.`r`n`r`nPlease contact the administrator to resolve this problem." }
+                [PSCustomObject]@{ WebUrl = $Site.Url; ScanSeconds = 0.1 }
+            }
+            Mock Add-SPSInventoryEvent { }
+            Mock Write-Progress { }
+            Mock Out-Host { }
+            $inventory = @(
+                [PSCustomObject]@{ Url = 'https://intranet/sites/a'; SubWebCount = 1 }
+                [PSCustomObject]@{ Url = 'https://intranet/sites/locked'; SubWebCount = $null }
+                [PSCustomObject]@{ Url = 'https://intranet/sites/b'; SubWebCount = 1 }
+            )
+
+            $result = Invoke-SPSWebReport -Inventory $inventory
+
+            @($result.Webs | ForEach-Object { $_.WebUrl }) | Should -Be @('https://intranet/sites/a', 'https://intranet/sites/locked', 'https://intranet/sites/b')
+            $result.WebCount | Should -Be 2
+            $result.SiteCollectionCount | Should -Be 2
+            $result.FailedSiteCollectionCount | Should -Be 1
+            @($result.Webs)[1].WebInventoryWarnings | Should -Be 'The webs of the site collection could not be listed: Access to this Web site has been blocked. Please contact the administrator to resolve this problem.'
+            Should -Invoke Add-SPSInventoryEvent -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -match "^The webs of 'https://intranet/sites/locked' could not be read; continuing with the next site collection\. Access to this Web site has been blocked\. Please contact the administrator to resolve this problem\.$" }
+            Should -Invoke Add-SPSInventoryEvent -Times 1 -Exactly -ParameterFilter { $Level -eq 'Information' -and $Message -match '^Webs of site collection 2/3 read in .*\(0 web\(s\)\)' }
+            Should -Invoke Add-SPSInventoryEvent -Times 1 -Exactly -ParameterFilter { $Level -eq 'Information' -and $Message -ceq '2 web(s) read in 2 site collection(s), 0.1 s on average. The slowest: https://intranet/sites/a (0.1 s), https://intranet/sites/b (0.1 s).' }
+            Should -Invoke Add-SPSInventoryEvent -Times 0 -Exactly -ParameterFilter { $Message -match 'SubWebCount' }
         }
     }
 
@@ -219,7 +261,9 @@ Describe 'Invoke-SPSWebReport' {
 
             @($script:Disposed) | Should -Be @('https://intranet/sites/a', 'https://intranet/sites/broken', 'https://intranet/sites/stuck')
             $result.FailedSiteCollectionCount | Should -Be 1
-            @($result.Webs) | Should -HaveCount 2
+            @($result.Webs) | Should -HaveCount 3
+            @($result.Webs)[1].SiteUrl | Should -Be 'https://intranet/sites/broken'
+            @($result.Webs)[1].WebInventoryComplete | Should -BeFalse
             Should -Invoke Add-SPSInventoryEvent -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -match "^Could not dispose site collection 'https://intranet/sites/stuck': .*The site collection cannot be disposed of\." }
         }
     }

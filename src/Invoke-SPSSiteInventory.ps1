@@ -414,7 +414,7 @@ try {
             param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $CustomFeatureCatalog)
             Invoke-SPSWebReport -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -CustomFeatureCatalog $CustomFeatureCatalog
         } $inventory $customFeatureId $fullTrustFeatureId $customFeatureCatalog
-        & $endPhase 'Reading the webs' ('{0} web(s) in {1} site collection(s)' -f @($webReport.Webs).Count, $webReport.SiteCollectionCount)
+        & $endPhase 'Reading the webs' ('{0} web(s) in {1} site collection(s)' -f $webReport.WebCount, $webReport.SiteCollectionCount)
     }
 
     # BCS definitions are farm-wide; a failure here must not stop the site report.

@@ -49,7 +49,7 @@ Describe 'Invoke-SPSSiteInventory.ps1 and the web report' {
         $call | Should -HaveCount 1
         $call[0].Extent.Text | Should -Be 'Invoke-SPSWebReport -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -CustomFeatureCatalog $CustomFeatureCatalog'
         $script:Text | Should -Match '\$webReport = \$null\s+if \(\$webReportOption\.Enabled\) \{\s+\$webReport = & \$commonModule \{\s+param \(\$Inventory, \$CustomFeatureId, \$FullTrustFeatureId, \$CustomFeatureCatalog\)'
-        $script:Text | Should -Match '\} \$inventory \$customFeatureId \$fullTrustFeatureId \$customFeatureCatalog\r?\n\s+& \$endPhase ''Reading the webs'' '
+        $script:Text | Should -Match '\} \$inventory \$customFeatureId \$fullTrustFeatureId \$customFeatureCatalog\r?\n\s+& \$endPhase ''Reading the webs'' \(''\{0\} web\(s\) in \{1\} site collection\(s\)'' -f \$webReport\.WebCount, \$webReport\.SiteCollectionCount\)'
     }
 
     It 'reads the webs of the site collections that were enumerated, and not of the assessed records, which a failed assessment leaves incomplete' {

@@ -1037,9 +1037,15 @@ its own (*Reading the webs*) that follows the collection of the signals, and the
 the `*-webs-*` CSV and JSON files (see [Usage](Usage#output-files)). The webs are read again, with
 their lists and their features, so the scan takes longer on a farm with many webs. The log says how
 long each site collection took and gives the number of webs, then the average time of a web and the
-three slowest ones; the time of each web is in its row (`ScanSeconds`). The report is not in the HTML
-report, to keep it light, and the size of a web is not read: it would have to be added up from the
-files of its lists, which is costly. The size of each site collection is in the inventory.
+three slowest ones; the time of each web is in its row (`ScanSeconds`).
+
+A site collection whose webs cannot be listed, such as one that is locked with NoAccess, is a warning
+of the log and gets one row, for its root web, that says so (`WebInventoryComplete` is `False`), so
+that it is not taken for a site collection without webs.
+
+The report is not in the HTML report, to keep it light, and the size of a web is not read: it would
+have to be added up from the files of its lists, which is costly. The size of each site collection is
+in the inventory.
 
 `Enabled` must be `$true` or `$false`. Anything else, such as the string `'false'`, is rejected when the
 settings file is loaded, before any site collection is read, and so is a setting other than `Enabled`: a

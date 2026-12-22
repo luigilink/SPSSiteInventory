@@ -51,11 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `*-webs-*` CSV and JSON files give, for each web, its URL and title, its depth, its relative URL and its parent, its
   template and language, whether it has unique permissions, the date of its last item, its lists and libraries, the
   custom farm features that it activates (see #163) and the time that it took to read it. A value that cannot be read
-  is empty and the row is marked partial, never 0. The manifest lists the files and has `Summary.WebCount`; the log
-  gives the time of each site collection and the slowest webs, and warns for a site collection whose rows do not match
-  its `SubWebCount`. The HTML report is not changed, and the size of a web is not read. The value must be `$true` or
-  `$false`, and a setting other than `Enabled` is rejected when the settings are loaded. Without the section nothing
-  changes: no web file is written and the webs are read once. (#164)
+  is empty and the row is marked partial, never 0. A site collection whose webs cannot be listed (one that is locked
+  with NoAccess, for example) is a warning of the log and gets one row, for its root web, that says so. The manifest
+  lists the files and has `Summary.WebCount`; the log gives the time of each site collection and the slowest webs, and
+  warns for a site collection whose rows do not match its `SubWebCount`. The HTML report is not changed, and the size
+  of a web is not read. The value must be `$true` or `$false`, and a setting other than `Enabled` is rejected when the
+  settings are loaded. Without the section nothing changes: no web file is written and the webs are read once. (#164)
 
 ### Changed
 

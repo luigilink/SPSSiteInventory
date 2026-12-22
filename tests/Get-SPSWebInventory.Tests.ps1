@@ -23,15 +23,16 @@ public sealed class SPSWebInventoryTestWeb
     public DateTime LastItemModifiedDateValue = new DateTime(2026, 3, 4, 5, 6, 7);
     public object ListsValue = new object[0];
     public object FeaturesValue = new object[0];
-    // The names of the members that raise an error, separated by semicolons.
+    // The names of the members that raise an error, separated by semicolons, and the text of the error when it is not "<name> cannot be read.".
     public string Failing = "";
+    public string ErrorText = "";
     public int Disposed = 0;
 
     private void Raise(string name)
     {
         if ((";" + Failing + ";").IndexOf(";" + name + ";", StringComparison.Ordinal) >= 0)
         {
-            throw new InvalidOperationException(name + " cannot be read.");
+            throw new InvalidOperationException(ErrorText.Length > 0 ? ErrorText : name + " cannot be read.");
         }
     }
 
@@ -67,12 +68,13 @@ public sealed class SPSWebInventoryTestWebCollection : IEnumerable
 {
     public object[] Item = new object[0];
     public int FailAt = -1;
+    public string ErrorText = "The web collection stopped.";
 
     public IEnumerator GetEnumerator()
     {
         for (int index = 0; index < Item.Length; index++)
         {
-            if (index == FailAt) { throw new InvalidOperationException("The web collection stopped."); }
+            if (index == FailAt) { throw new InvalidOperationException(ErrorText); }
             yield return Item[index];
         }
     }
@@ -505,27 +507,51 @@ Describe 'Get-SPSWebInventory' {
             Should -Invoke Add-SPSInventoryEvent -ModuleName SPSSiteInventory.Common -Times 0 -Exactly
         }
 
-        It 'gives no row and warns when SharePoint gives no web collection' {
+        It 'raises an error, and no warning, when SharePoint gives no web collection, which the caller turns into the row of the site collection' {
             $site = New-TestSite
             $site.AllWebs = $null
 
-            $row = @(Get-SPSWebInventory -Site $site)
+            { Get-SPSWebInventory -Site $site } | Should -Throw -ExpectedMessage 'The web collection is unavailable.'
 
-            $row | Should -HaveCount 0
-            Should -Invoke Add-SPSInventoryEvent -ModuleName SPSSiteInventory.Common -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -match "^The webs of site collection 'https://intranet\.contoso\.com/sites/team' could not be fully listed, 0 web\(s\) were read: The web collection is unavailable\.$" }
+            Should -Invoke Add-SPSInventoryEvent -ModuleName SPSSiteInventory.Common -Times 0 -Exactly
         }
 
-        It 'keeps the rows that it read, and warns, when the enumeration of the webs stops' {
+        It 'raises an error, in one line, when the enumeration fails before the first web, as it does for a site collection locked with NoAccess' {
+            $collection = [SPSWebInventoryTestWebCollection]::new()
+            $collection.Item = @((New-TestWeb -Url $script:SiteUrl))
+            $collection.FailAt = 0
+            $collection.ErrorText = "Access to this Web site has been blocked.`r`n`r`nPlease contact the administrator to resolve this problem."
+            $site = New-TestSite
+            $site.AllWebs = $collection
+
+            $message = $null
+            try { $null = Get-SPSWebInventory -Site $site } catch { $message = $_.Exception.Message }
+
+            $message | Should -Match 'Access to this Web site has been blocked\. Please contact the administrator to resolve this problem\.'
+            $message | Should -Not -Match '[\r\n]'
+        }
+
+        It 'keeps the rows that it read, and warns in one line, when the enumeration of the webs stops after some of them' {
             $collection = [SPSWebInventoryTestWebCollection]::new()
             $collection.Item = @((New-TestWeb -Url $script:SiteUrl), (New-TestWeb -Url ($script:SiteUrl + '/a')), (New-TestWeb -Url ($script:SiteUrl + '/b')))
             $collection.FailAt = 2
+            $collection.ErrorText = "The web collection stopped.`r`n`r`nTry again later."
             $site = New-TestSite
             $site.AllWebs = $collection
 
             $row = @(Get-SPSWebInventory -Site $site)
 
             @($row | ForEach-Object { $_.WebUrl }) | Should -Be @($script:SiteUrl, ($script:SiteUrl + '/a'))
-            Should -Invoke Add-SPSInventoryEvent -ModuleName SPSSiteInventory.Common -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -match 'could not be fully listed, 2 web\(s\) were read: .*The web collection stopped\.' }
+            Should -Invoke Add-SPSInventoryEvent -ModuleName SPSSiteInventory.Common -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -match 'could not be fully listed, 2 web\(s\) were read: .*The web collection stopped\. Try again later\.$' -and $Message -notmatch '[\r\n]' }
+        }
+
+        It 'puts the error of a property that cannot be read in one line in the row, as the one of a web locked with NoAccess has line breaks' {
+            $web = New-FailingWeb -Failing 'Title'
+            $web.ErrorText = "Access to this Web site has been blocked.`r`n`r`nPlease contact the administrator."
+
+            $row = @(Get-SPSWebInventory -Site (New-TestSite -Web @($web)))
+
+            $row[0].WebInventoryWarnings | Should -Be 'Title could not be read: Access to this Web site has been blocked. Please contact the administrator.'
         }
     }
 

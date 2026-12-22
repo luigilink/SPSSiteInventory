@@ -6,18 +6,22 @@
         .DESCRIPTION
         Opens each site collection that Get-SPSSiteInventory listed and reads its webs with Get-SPSWebInventory, so
         that the web report has a row for each web. A web application failure row of the inventory is not a site
-        collection and is left out. A site collection that cannot be opened is logged as a warning and does not stop
-        the others: its webs are missing from the report. A site collection whose rows do not match its SubWebCount in
-        the inventory (the number of webs that the first pass counted) gets a warning too, so that a report that
-        does not hold every web is never taken for a complete one.
+        collection and is left out. A site collection whose webs cannot be read (it cannot be opened, or it is locked
+        with NoAccess) is logged as a warning and does not stop the others. It gets a row for its root web, which
+        says why the webs are missing (see Get-SPSWebFailureRow), so that it is not taken for a site collection without
+        webs. A site collection whose rows do not match its SubWebCount in the inventory (the number of webs that the
+        first pass counted) gets a warning too, so that a report that does not hold every web is never taken for a
+        complete one.
 
         The pass is timed, like the assessment is. Each site collection is timed from the moment it is opened to the
         moment it is disposed of, and the log gets a line with its duration and its number of webs. The time of each web
         is in its row (ScanSeconds), and the log ends with the number of webs, the average time that a web took and the
         three slowest webs. A line for each web would put thousands of events in the Event Log of a farm with many webs.
 
-        Returns Webs (the rows of all the site collections), SiteCollectionCount (the site collections that were
-        read) and FailedSiteCollectionCount (the ones that could not be opened).
+        Returns Webs (the rows of all the site collections, with the one of each site collection whose webs could not be
+        read), WebCount (the webs that were read, which the rows of the site collections that could not be read are not),
+        SiteCollectionCount (the site collections that were read) and FailedSiteCollectionCount (the ones whose webs could
+        not be read).
 
         Private because it is an implementation detail of the orchestrator.
 
@@ -73,6 +77,7 @@
     $siteIndex = 0
     $failedCount = 0
     $row = [System.Collections.Generic.List[System.Object]]::new()
+    $readRow = [System.Collections.Generic.List[System.Object]]::new()
 
     try {
         foreach ($item in $siteCollection) {
@@ -92,12 +97,16 @@
                 $siteRow = @(Get-SPSWebInventory -Site $site -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -CustomFeatureCatalog $CustomFeatureCatalog)
                 foreach ($webRow in $siteRow) {
                     $row.Add($webRow)
+                    $readRow.Add($webRow)
                 }
             }
             catch {
                 $siteFailed = $true
                 $failedCount++
-                $null = Add-SPSInventoryEvent -Message "The webs of '$($item.Url)' could not be read; continuing with the next site collection. $($_.Exception.Message)" -Level Warning
+                $failure = ($_.Exception.Message -replace '\s+', ' ').Trim()
+                $null = Add-SPSInventoryEvent -Message "The webs of '$($item.Url)' could not be read; continuing with the next site collection. $failure" -Level Warning
+                # The site collection stays in the report, as a row of its own, so that it is not taken for one without webs.
+                $row.Add((Get-SPSWebFailureRow -SiteUrl ([System.String]$item.Url) -Message $failure -Seconds $siteWatch.Elapsed.TotalSeconds))
             }
             finally {
                 if ($null -ne $site) {
@@ -122,19 +131,20 @@
         Write-Progress -Id 3 -Activity 'Reading the webs of the site collections' -Completed
     }
 
-    if ($row.Count -gt 0) {
+    if ($readRow.Count -gt 0) {
         $slowest = @(
-            $row |
+            $readRow |
                 Sort-Object -Property @{ Expression = { $_.ScanSeconds }; Descending = $true }, @{ Expression = { $_.WebUrl } } |
                 Select-Object -First 3 |
                 ForEach-Object { '{0} ({1})' -f $_.WebUrl, (& $formatSeconds ([System.Double]$_.ScanSeconds)) }
         )
-        $averageSeconds = ($row | Measure-Object -Property ScanSeconds -Average).Average
-        Add-SPSInventoryEvent -Message ('{0} web(s) read in {1} site collection(s), {2} on average. The slowest: {3}.' -f $row.Count, ($siteTotal - $failedCount), (& $formatSeconds ([System.Double]$averageSeconds)), ($slowest -join ', ')) -Level Information | Out-Host
+        $averageSeconds = ($readRow | Measure-Object -Property ScanSeconds -Average).Average
+        Add-SPSInventoryEvent -Message ('{0} web(s) read in {1} site collection(s), {2} on average. The slowest: {3}.' -f $readRow.Count, ($siteTotal - $failedCount), (& $formatSeconds ([System.Double]$averageSeconds)), ($slowest -join ', ')) -Level Information | Out-Host
     }
 
     [PSCustomObject]@{
         Webs                      = $row.ToArray()
+        WebCount                  = [System.Int32]$readRow.Count
         SiteCollectionCount       = [System.Int32]($siteTotal - $failedCount)
         FailedSiteCollectionCount = [System.Int32]$failedCount
     }
