@@ -65,6 +65,7 @@ Describe 'Get-SPSInventorySiteSignal' {
     It 'raises <Label> when <Field> is set' -ForEach @(
         @{ Field = 'UsesFullTrustCode'; Value = $true; Label = 'Full-trust code'; Expected = 'Yes' }
         @{ Field = 'UsesCustomFarmFeature'; Value = $true; Label = 'Custom farm feature'; Expected = 'Yes' }
+        @{ Field = 'CustomFarmFeatureCount'; Value = 7; Label = 'Custom farm features activated'; Expected = '7' }
         @{ Field = 'SandboxSolutions'; Value = 3; Label = 'Sandbox solutions'; Expected = '3' }
         @{ Field = 'EventReceivers'; Value = 2; Label = 'Custom event receivers'; Expected = '2' }
         @{ Field = 'IgnoredEventReceivers'; Value = 2; Label = 'Ignored event receivers'; Expected = '2' }
@@ -114,6 +115,8 @@ Describe 'Get-SPSInventorySiteSignal' {
         @{ Field = 'EventReceivers'; Value = $null; Label = 'Custom event receivers' }
         @{ Field = 'IgnoredEventReceivers'; Value = 0; Label = 'Ignored event receivers' }
         @{ Field = 'IgnoredEventReceivers'; Value = $null; Label = 'Ignored event receivers' }
+        @{ Field = 'CustomFarmFeatureCount'; Value = 0; Label = 'Custom farm features activated' }
+        @{ Field = 'CustomFarmFeatureCount'; Value = $null; Label = 'Custom farm features activated' }
         @{ Field = 'BrowserFileHandling'; Value = 'Strict'; Label = 'Browser file handling' }
         @{ Field = 'LargeListCount'; Value = '0'; Label = 'Large lists' }
         @{ Field = 'SiteLockState'; Value = 'Unlock'; Label = 'Site lock' }
@@ -276,6 +279,33 @@ Describe 'Get-SPSInventorySiteSignal' {
         }
 
         ($signal | Where-Object Label -eq 'SharePoint alerts').Value | Should -Be '12345'
+    }
+
+    It 'names the custom farm features and the solutions of a site collection, after the flag that they explain' {
+        $record = New-RecordWith @{
+            UsesFullTrustCode = $true; UsesCustomFarmFeature = $true; SandboxSolutions = 1
+            CustomFarmFeatureCount = 3; CustomFarmFeatureExamples = 'Contoso home page (Web scope, 12 web(s), solution contoso.intranet.wsp)'
+            CustomFarmFeatureSolutions = 'contoso.intranet.wsp; contoso.members.wsp'
+        }
+
+        $signal = @(Get-Signal -Record $record)
+
+        $signal.Label | Should -Be @('Full-trust code', 'Custom farm feature', 'Custom farm features activated', 'Custom farm solutions', 'Sandbox solutions')
+        $signal[2].Value | Should -Be '3'
+        $signal[2].Detail | Should -Be 'Contoso home page (Web scope, 12 web(s), solution contoso.intranet.wsp)'
+        $signal[3].Value | Should -Be '2'
+        $signal[3].Detail | Should -Be 'contoso.intranet.wsp; contoso.members.wsp'
+    }
+
+    It 'says nothing of the solutions behind the features when the column is empty, blank or missing' -ForEach @(
+        @{ Case = 'empty'; Value = '' }
+        @{ Case = 'blank'; Value = ' ; ' }
+        @{ Case = 'missing'; Value = $null }
+    ) {
+        $record = New-RecordWith @{ CustomFarmFeatureCount = 1 }
+        if ($null -ne $Value) { $record | Add-Member -NotePropertyName CustomFarmFeatureSolutions -NotePropertyValue $Value -Force }
+
+        @(Get-Signal -Record $record).Label | Should -Not -Contain 'Custom farm solutions' -Because $Case
     }
 
     It 'keeps the signals in a fixed order, template and lock first, inventory completeness last' {

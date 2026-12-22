@@ -11,6 +11,12 @@
         a line with its duration, and the result has them all in SiteDuration (the URL, the seconds and the
         assessment status of each, in the order they were read; a web application failure row is not a site
         collection and has none). The log ends with the average and the three slowest.
+
+        The customization signals of a site collection name the custom farm features that it activates:
+        CustomFarmFeatureCount, CustomFarmFeatureSolutions and CustomFarmFeatureExamples in its record, and the rows
+        of all the site collections in CustomFarmFeatures of the result (see Get-SPSSiteCustomization).
+        CustomFeatureCatalog gives the name, the title and the farm solution of each feature (see
+        Get-SPSCustomFeatureCatalog).
     #>
     [CmdletBinding()]
     [OutputType([System.Management.Automation.PSCustomObject])]
@@ -59,7 +65,12 @@
 
         [Parameter()]
         [System.String[]]
-        $IgnoredEventReceiverAssembly = @()
+        $IgnoredEventReceiverAssembly = @(),
+
+        [Parameter()]
+        [AllowNull()]
+        [System.Collections.IDictionary]
+        $CustomFeatureCatalog = $null
     )
 
     # Fail before any site is read when the alert settings or the target mode are invalid.
@@ -74,6 +85,7 @@
     $sharePointAlerts = [System.Collections.Generic.List[object]]::new()
     $eventReceiverClasses = [System.Collections.Generic.List[object]]::new()
     $eventReceiverAssemblyTotals = [System.Collections.Generic.List[object]]::new()
+    $customFarmFeatures = [System.Collections.Generic.List[object]]::new()
     $workflowAssociations = [System.Collections.Generic.List[object]]::new()
     $scored = [System.Collections.Generic.List[object]]::new()
     $siteTotal = $Inventory.Count
@@ -119,7 +131,7 @@
                 $customizationWarnings = @()
                 # HTML files only matter where browser file handling is Permissive; SharePoint Online enforces Strict.
                 $scanHtmlFile = [string]$item.BrowserFileHandling -eq 'Permissive'
-                $signals = Get-SPSSiteCustomization -Site $site -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -SolutionAssemblyIndex $SolutionAssemblyIndex -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -ScanHtmlFile:$scanHtmlFile -WarningVariable customizationWarnings
+                $signals = Get-SPSSiteCustomization -Site $site -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -SolutionAssemblyIndex $SolutionAssemblyIndex -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -CustomFeatureCatalog $CustomFeatureCatalog -ScanHtmlFile:$scanHtmlFile -WarningVariable customizationWarnings
                 foreach ($warning in $customizationWarnings) {
                     $siteWarnings.Add([string]$warning)
                 }
@@ -155,6 +167,9 @@
                 }
                 foreach ($eventReceiverAssemblyTotal in $signals.EventReceiverAssemblyTotals) {
                     $eventReceiverAssemblyTotals.Add($eventReceiverAssemblyTotal)
+                }
+                foreach ($customFarmFeature in $signals.CustomFarmFeatures) {
+                    $customFarmFeatures.Add($customFarmFeature)
                 }
                 foreach ($workflowAssociation in $signals.WorkflowAssociations) {
                     $workflowAssociations.Add($workflowAssociation)
@@ -268,6 +283,9 @@
                     SiteLockState = $signals['SiteLockState']
                     UsesFullTrustCode = $signals['UsesFullTrustCode']
                     UsesCustomFarmFeature = $signals['UsesCustomFarmFeature']
+                    CustomFarmFeatureCount = $signals['CustomFarmFeatureCount']
+                    CustomFarmFeatureSolutions = $signals['CustomFarmFeatureSolutions']
+                    CustomFarmFeatureExamples = $signals['CustomFarmFeatureExamples']
                     SandboxSolutions = $signals['SandboxSolutions']
                     CustomMasterPage = $signals['CustomMasterPage']
                     AlternateCssUrlCount = $signals['AlternateCssUrlCount']
@@ -391,6 +409,9 @@
                     SiteLockState = $null
                     UsesFullTrustCode = $null
                     UsesCustomFarmFeature = $null
+                    CustomFarmFeatureCount = $null
+                    CustomFarmFeatureSolutions = $null
+                    CustomFarmFeatureExamples = $null
                     SandboxSolutions = $null
                     CustomMasterPage = $null
                     AlternateCssUrlCount = $null
@@ -462,6 +483,7 @@
         EventReceiverClasses = $eventReceiverClasses.ToArray()
         EventReceiverAssemblyTotals = $eventReceiverAssemblyTotals.ToArray()
         WorkflowAssociations = $workflowAssociations.ToArray()
+        CustomFarmFeatures = $customFarmFeatures.ToArray()
         SiteDuration = $siteDuration.ToArray()
     }
 }

@@ -31,12 +31,15 @@
         Returns an array of PSCustomObject with SolutionName, SolutionId, Deployed,
         DeploymentState, IsCustom, ContainsGlobalAssembly, ContainsCasPolicy,
         ContainsWebApplicationResource, IsFullTrustCode, DeployedWebApplicationCount,
-        DeployedServerCount, FeatureCount, FeatureScopes and FeatureIds. SPSolution has
+        DeployedServerCount, FeatureCount, FeatureScopes, FeatureIds and FeatureDetails. SPSolution has
         no property that lists its features, so they are the feature definitions that the
         farm has registered for the solution (Get-SPFeature, matched on its SolutionId),
         counted once by id. SharePoint registers them when the solution is deployed: a
         solution that is only added has none here, and the package says which features it
-        would register (see Get-SPSSolutionPackageInfo).
+        would register (see Get-SPSSolutionPackageInfo). FeatureDetails gives, for each of them, the Id, the
+        Name (the folder of the feature), the Title (as SharePoint gives it for the UI culture of the session,
+        and empty when it cannot be read) and the Scope: it is what lets a report name the feature that a site
+        collection activates (see Get-SPSCustomFeatureCatalog).
 
         .PARAMETER CustomSolutionPrefix
         Optional list of case-insensitive name prefixes that force a solution to be flagged
@@ -88,10 +91,23 @@
 
     $solutions = Get-SPSolution -ErrorAction Stop
 
+    # The farm holds the definitions of SharePoint itself too, which no solution owns: the name and the title are only read for
+    # the definitions of the solutions that the map lists.
+    $solutionIdSet = [System.Collections.Generic.HashSet[System.String]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($solution in $solutions) {
+        try {
+            [void]$solutionIdSet.Add($solution.Id.ToString())
+        }
+        catch {
+            Write-Verbose -Message "Could not read the id of a farm solution: $($_.Exception.Message)"
+        }
+    }
+
     # The features of a solution are the feature definitions of the farm that carry its id. They are
     # read once for all the solutions, with no limit (the default one is 200), and counted by id, as a
     # definition appears once for each compatibility level that the farm has.
     $featureOfSolution = @{}
+    $featureDetail = @{}
     try {
         foreach ($definition in @(Get-SPFeature -Limit All -ErrorAction Stop)) {
             try {
@@ -107,10 +123,19 @@
                 $featureOfSolution[$ownerId] = @{}
             }
             $featureOfSolution[$ownerId][$definitionId] = $definitionScope
+            if ($solutionIdSet.Contains($ownerId) -and -not $featureDetail.ContainsKey($definitionId)) {
+                $text = Get-SPSFeatureDefinitionDetail -Definition $definition
+                $featureDetail[$definitionId] = [PSCustomObject]@{
+                    Id    = $definitionId
+                    Name  = $text.Name
+                    Title = $text.Title
+                    Scope = $definitionScope
+                }
+            }
         }
     }
     catch {
-        Write-Warning -Message "Could not read the feature definitions of the farm, so FeatureCount, FeatureScopes and FeatureIds stay empty for every solution and no site collection can be flagged UsesCustomFarmFeature or UsesFullTrustCode: $($_.Exception.Message)"
+        Write-Warning -Message "Could not read the feature definitions of the farm, so FeatureCount, FeatureScopes, FeatureIds and FeatureDetails stay empty for every solution and no site collection can be flagged UsesCustomFarmFeature or UsesFullTrustCode: $($_.Exception.Message)"
     }
 
     $map = foreach ($solution in $solutions) {
@@ -151,10 +176,12 @@
         $solutionId = $solution.Id.ToString()
         $featureIds = @()
         $featureScopes = @()
+        $featureDetails = @()
         if ($featureOfSolution.ContainsKey($solutionId)) {
             $feature = $featureOfSolution[$solutionId]
             $featureIds = @($feature.Keys | Sort-Object)
             $featureScopes = @($feature.Values | Where-Object { $_ } | Sort-Object -Unique)
+            $featureDetails = @($featureIds | Where-Object { $featureDetail.ContainsKey($_) } | ForEach-Object { $featureDetail[$_] })
         }
         $featureCount = $featureIds.Count
 
@@ -173,6 +200,7 @@
             FeatureCount                   = $featureCount
             FeatureScopes                  = $featureScopes
             FeatureIds                     = $featureIds
+            FeatureDetails                 = $featureDetails
         }
     }
 

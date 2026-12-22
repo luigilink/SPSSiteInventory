@@ -155,4 +155,14 @@ Describe 'The inventory record' {
             $script:OnPremSettings.Scoring.Weights[$signal] | Should -BeGreaterThan $script:Settings.Scoring.Weights[$signal]
         }
     }
+
+    It 'has a field for the custom farm features, in both records, documents them and leaves them out of the score of both examples' {
+        foreach ($signal in @('CustomFarmFeatureCount', 'CustomFarmFeatureSolutions', 'CustomFarmFeatureExamples')) {
+            $script:Record[0] | Should -Contain $signal
+            $script:Record[1] | Should -Contain $signal
+            $script:Usage | Should -Match ('(?m)^\| [^|]*`{0}`' -f $signal) -Because "$signal must be documented"
+            $script:Settings.Scoring.Weights.Keys | Should -Not -Contain $signal -Because 'the features are named, not scored: UsesCustomFarmFeature is what scores'
+            $script:OnPremSettings.Scoring.Weights.Keys | Should -Not -Contain $signal
+        }
+    }
 }

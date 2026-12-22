@@ -35,6 +35,10 @@
         library, that the Workflow2010 signals count) add `*-workflow-associations-*`, as CSV and JSON
         too, and a Workflow associations section to the HTML report.
 
+        Custom farm feature rows (one for each feature of a custom farm solution that a site collection
+        activates, for each scope, with the number of webs for a feature of Web scope) add
+        `*-custom-farm-features-*`, as CSV and JSON too, and a Custom farm features section to the HTML report.
+
         Solution package rows (from Get-SPSSolutionPackageInfo, on the packages saved from the farm)
         add the `*-solution-packages-*` and `*-solution-assemblies-*` CSV files and the
         `*-solution-packages-*` JSON file, which Export-SPSSolutionPackageReport writes, and a
@@ -147,6 +151,13 @@
         Workflow2010Count (a previous version of a workflow is not) and its running instances, in each site
         collection. When supplied, adds a Workflow associations HTML section (when there is at least one
         row) and dedicated -workflow-associations CSV/JSON files, including valid empty reports.
+
+        .PARAMETER CustomFarmFeatures
+        Optional custom farm feature rows, from the CustomFarmFeatures of Invoke-SPSiteAssessment: the site
+        collection, the id, the name, the title and the scope of each feature that it activates, the farm solution
+        that ships it, whether that solution is full-trust code, the number of activations (the webs, for a feature
+        of Web scope) and the first web. When supplied, adds a Custom farm features HTML section (when there is at
+        least one row) and dedicated -custom-farm-features CSV/JSON files, including valid empty reports.
 
         .PARAMETER Timing
         Optional durations of the scan, from the orchestrator: StartedAt, ScanSeconds (from the start of the
@@ -318,7 +329,12 @@
         [Parameter()]
         [AllowNull()]
         [System.Object]
-        $Timing = $null
+        $Timing = $null,
+
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [System.Object[]]
+        $CustomFarmFeatures = @()
     )
 
     # Fail before any file is written when the mode is not one of the two.
@@ -739,6 +755,27 @@
             Set-Content -Path $workflowAssociationJsonPath -Encoding UTF8
     }
 
+    $customFarmFeatureCsvPath = $null
+    $customFarmFeatureJsonPath = $null
+    if ($PSBoundParameters.ContainsKey('CustomFarmFeatures')) {
+        $htmlParams['CustomFarmFeatures'] = @($CustomFarmFeatures)
+        $customFarmFeatureCsvPath = Join-Path -Path $OutputFolder -ChildPath ('{0}-custom-farm-features-{1}.csv' -f $BaseName, $timestamp)
+        $customFarmFeatureJsonPath = Join-Path -Path $OutputFolder -ChildPath ('{0}-custom-farm-features-{1}.json' -f $BaseName, $timestamp)
+        $customFarmFeatureColumns = @(
+            'SiteUrl', 'FeatureId', 'FeatureName', 'FeatureTitle', 'Scope', 'SolutionName', 'IsFullTrust', 'ActivationCount', 'FirstWebUrl'
+        )
+        if ($CustomFarmFeatures.Count -gt 0) {
+            $CustomFarmFeatures | Select-Object -Property $customFarmFeatureColumns |
+                ConvertTo-SPSCsvSafeRecord |
+                Export-Csv -Path $customFarmFeatureCsvPath -NoTypeInformation -Encoding UTF8
+        }
+        else {
+            Set-Content -Path $customFarmFeatureCsvPath -Value ('"' + ($customFarmFeatureColumns -join '","') + '"') -Encoding UTF8
+        }
+        ConvertTo-Json -InputObject @($CustomFarmFeatures) -Depth 6 |
+            Set-Content -Path $customFarmFeatureJsonPath -Encoding UTF8
+    }
+
     $solutionPackageCsvPath = $null
     $solutionAssemblyCsvPath = $null
     $solutionPackageJsonPath = $null
@@ -832,6 +869,8 @@
             EventReceiversJson = $eventReceiverJsonPath
             WorkflowAssociationsCsv = $workflowAssociationCsvPath
             WorkflowAssociationsJson = $workflowAssociationJsonPath
+            CustomFarmFeaturesCsv = $customFarmFeatureCsvPath
+            CustomFarmFeaturesJson = $customFarmFeatureJsonPath
             SolutionsJson = if ($SolutionJsonPath) { $SolutionJsonPath } else { $null }
             SolutionPackagesCsv = $solutionPackageCsvPath
             SolutionAssembliesCsv = $solutionAssemblyCsvPath
@@ -875,6 +914,8 @@
         EventReceiversJsonPath = $eventReceiverJsonPath
         WorkflowAssociationsCsvPath = $workflowAssociationCsvPath
         WorkflowAssociationsJsonPath = $workflowAssociationJsonPath
+        CustomFarmFeaturesCsvPath = $customFarmFeatureCsvPath
+        CustomFarmFeaturesJsonPath = $customFarmFeatureJsonPath
         SolutionPackagesCsvPath = $solutionPackageCsvPath
         SolutionAssembliesCsvPath = $solutionAssemblyCsvPath
         SolutionPackagesJsonPath = $solutionPackageJsonPath

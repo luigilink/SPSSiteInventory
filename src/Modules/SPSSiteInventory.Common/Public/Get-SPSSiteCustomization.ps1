@@ -36,6 +36,17 @@
         weight of an assembly is read from them and not from the rows of EventReceiverClasses, which stop
         at 200 groups and are missing when they cannot be built.
 
+        UsesCustomFarmFeature and UsesFullTrustCode say that a site collection activates a feature of a custom
+        farm solution, and not which one. CustomFarmFeatures holds one row for each such feature that the site
+        collection or its webs activate (SiteUrl, FeatureId, FeatureName, FeatureTitle, Scope, SolutionName,
+        IsFullTrust, ActivationCount, FirstWebUrl), and each web-scope feature is one row with the number of webs
+        that activate it and the first of them, whatever the number of webs. CustomFarmFeatureCount counts the
+        features, CustomFarmFeatureSolutions names the farm solutions behind them, and CustomFarmFeatureExamples
+        gives the first five, the ones that most webs activate first. They are named with CustomFeatureCatalog
+        (the farm map, and the inspected packages for what the farm does not give). The features of every web
+        are read, also once both signals are raised, because they are listed: the collections of features of
+        the webs are already read for the publishing and the modern experience signals.
+
         Workflows are split by platform because their migration cost differs sharply:
 
         - Workflow2010Count counts classic SPWorkflowAssociation objects (the SharePoint
@@ -231,6 +242,7 @@
         Optional list of feature IDs known to come from custom farm solutions (typically
         built from Get-SPSFarmSolutionMap). A site activating one of these is flagged with
         the UsesCustomFarmFeature signal, which the scoring config can treat as blocking.
+        The features that it activates are listed too (see CustomFarmFeatures).
 
         .PARAMETER FullTrustFeatureId
         Optional list of feature IDs known to come from custom *full-trust* solutions
@@ -285,6 +297,11 @@
         IgnoredEventReceivers. A pattern that is empty, made only of wildcards or not valid is rejected. See
         Get-SPSEventReceiverOption.
 
+        .PARAMETER CustomFeatureCatalog
+        Optional catalog of the features of the custom farm solutions, from Get-SPSCustomFeatureCatalog. It names
+        the features that the site collection activates (the name, the title, the farm solution): without it, the
+        rows of CustomFarmFeatures only give the id and the scope of each feature.
+
         .PARAMETER ScanHtmlFile
         Counts .htm and .html files in document libraries. Set it for sites of a web
         application whose browser file handling is Permissive.
@@ -336,6 +353,11 @@
         [Parameter()]
         [System.String[]]
         $IgnoredEventReceiverAssembly = @(),
+
+        [Parameter()]
+        [AllowNull()]
+        [System.Collections.IDictionary]
+        $CustomFeatureCatalog = $null,
 
         [Parameter()]
         [System.Management.Automation.SwitchParameter]
@@ -431,6 +453,10 @@
         SubsiteExamples          = ''
         UsesCustomFarmFeature    = $false
         UsesFullTrustCode        = $false
+        CustomFarmFeatureCount   = 0
+        CustomFarmFeatureSolutions = ''
+        CustomFarmFeatureExamples = ''
+        CustomFarmFeatures       = @()
         CustomizationInventoryComplete = $true
         LowerBoundSignals        = ''
         NotCollectedSignals      = ''
@@ -441,6 +467,8 @@
     $contentTypes = [System.Collections.Generic.List[object]]::new()
     $contentTypeIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $eventReceiverTable = [System.Collections.Generic.Dictionary[System.String, System.Object]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    # The custom farm features that the site collection and its webs activate, one entry for each feature and scope.
+    $customFeatureTable = [System.Collections.Generic.Dictionary[System.String, System.Object]]::new([System.StringComparer]::OrdinalIgnoreCase)
     # The receivers by assembly, counted as EventReceivers and IgnoredEventReceivers are: they do not depend on the detail, which stops at 200 groups.
     $receiverAssemblyTotal = [System.Collections.Generic.Dictionary[System.String, System.Object]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $maxEventReceiverGroup = 200
@@ -660,14 +688,19 @@
 
     # Site-scoped features live on the site collection, not on any web. Inspect them once
     # here so a full-trust WSP that ships a Site-scope feature is not missed (SPWeb.Features
-    # below only covers Web-scope features).
+    # below only covers Web-scope features). Every custom feature is listed, so the scan does not stop at
+    # the first one: the features that a site collection activates are part of the report.
     if ($customFeatureSet.Count -gt 0 -or $fullTrustFeatureSet.Count -gt 0) {
         try {
             foreach ($feature in $Site.Features) {
                 $featureId = $feature.DefinitionId.ToString()
-                if ($customFeatureSet.Contains($featureId)) { $signals.UsesCustomFarmFeature = $true }
-                if ($fullTrustFeatureSet.Contains($featureId)) { $signals.UsesFullTrustCode = $true }
-                if ($signals.UsesCustomFarmFeature -and $signals.UsesFullTrustCode) { break }
+                $isCustomFeature = $customFeatureSet.Contains($featureId)
+                $isFullTrustFeature = $fullTrustFeatureSet.Contains($featureId)
+                if ($isCustomFeature) { $signals.UsesCustomFarmFeature = $true }
+                if ($isFullTrustFeature) { $signals.UsesFullTrustCode = $true }
+                if ($isCustomFeature -or $isFullTrustFeature) {
+                    Add-SPSCustomFeatureActivation -Table $customFeatureTable -FeatureId $featureId.ToLowerInvariant() -Scope 'Site' -IsFullTrust $isFullTrustFeature
+                }
             }
         }
         catch {
@@ -1838,18 +1871,19 @@
                     Write-Warning -Message "Could not read the alternate CSS URL on web '$($web.Url)': $($_.Exception.Message)"
                 }
 
-                if (($customFeatureSet.Count -gt 0 -or $fullTrustFeatureSet.Count -gt 0) -and
-                    -not ($signals.UsesCustomFarmFeature -and $signals.UsesFullTrustCode)) {
+                if ($customFeatureSet.Count -gt 0 -or $fullTrustFeatureSet.Count -gt 0) {
                     foreach ($feature in $web.Features) {
                         $featureId = $feature.DefinitionId.ToString()
-                        if ($customFeatureSet.Contains($featureId)) {
+                        $isCustomFeature = $customFeatureSet.Contains($featureId)
+                        $isFullTrustFeature = $fullTrustFeatureSet.Contains($featureId)
+                        if ($isCustomFeature) {
                             $signals.UsesCustomFarmFeature = $true
                         }
-                        if ($fullTrustFeatureSet.Contains($featureId)) {
+                        if ($isFullTrustFeature) {
                             $signals.UsesFullTrustCode = $true
                         }
-                        if ($signals.UsesCustomFarmFeature -and $signals.UsesFullTrustCode) {
-                            break
+                        if ($isCustomFeature -or $isFullTrustFeature) {
+                            Add-SPSCustomFeatureActivation -Table $customFeatureTable -FeatureId $featureId.ToLowerInvariant() -Scope 'Web' -WebUrl ([System.String]$web.Url) -IsFullTrust $isFullTrustFeature
                         }
                     }
                 }
@@ -1885,6 +1919,20 @@
     }
     if ($unreadablePageCount -gt $maxPageWarnings) {
         Write-Warning -Message "$($unreadablePageCount - $maxPageWarnings) more page(s) could not be read on site '$($Site.Url)'; only the first $maxPageWarnings are reported."
+    }
+
+    # The custom farm features that the site collection and its webs activate: the rows, how many features there are, the
+    # solutions behind them and the first ones. A failure leaves the other signals as they are, and the site collection incomplete.
+    try {
+        $customFeatureRows = @(ConvertTo-SPSCustomFeatureRow -Table $customFeatureTable -SiteUrl ([System.String]$Site.Url) -Catalog $CustomFeatureCatalog)
+        $signals.CustomFarmFeatures = $customFeatureRows
+        $signals.CustomFarmFeatureCount = @($customFeatureRows | ForEach-Object { $_.FeatureId } | Sort-Object -Unique).Count
+        $signals.CustomFarmFeatureSolutions = (@($customFeatureRows | ForEach-Object { $_.SolutionName } | Where-Object { $_ } | Sort-Object -Unique) -join '; ')
+        $signals.CustomFarmFeatureExamples = Get-SPSCustomFeatureExample -Row $customFeatureRows
+    }
+    catch {
+        $signals.CustomizationInventoryComplete = $false
+        Write-Warning -Message "Could not list the custom farm features of site collection '$($Site.Url)': $($_.Exception.Message)"
     }
 
     # The totals by assembly come from the count and not from the detail, so that the cap of the detail and a detail that fails never change them.

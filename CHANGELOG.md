@@ -31,6 +31,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of their own. When one assembly that is not ignored makes more than half of the receivers of a farm (at least 100),
   the log warns, names it and gives the line to add to the settings. Without the section nothing is ignored, and the
   signal, the score and the reports are the same as before (`IgnoredEventReceivers` is 0). (#162)
+- The custom farm features that a site collection activates are now named. `UsesCustomFarmFeature` and
+  `UsesFullTrustCode` said that a site collection activates a feature of a custom farm solution, and not which one,
+  so the site collections could not be grouped by the kind of space they are. The new `CustomFarmFeatureCount`,
+  `CustomFarmFeatureSolutions` and `CustomFarmFeatureExamples` columns give the number of features, the farm
+  solutions behind them and up to five of them, and the new `*-custom-farm-features-*` CSV and JSON files have one
+  row for each feature and scope that a site collection activates (its id, name, title and scope, the farm solution
+  that ships it, whether that solution is full-trust code, the number of activations and the first web): a feature
+  of Web scope is one row with the number of webs, so the files stay small. The HTML report gets a *Custom farm
+  features* section, by farm solution and by feature, and the detail of a site collection names its features and
+  solutions. The title is the one that SharePoint gives (the farm-solution JSON file has a new `FeatureDetails`
+  with the id, name, title and scope of the features of each solution), or the one of the inspected package when the
+  farm gives none. The score and the two flags do not change. The features of every web are now read also once both
+  flags are raised, because they are listed: the collections of features of the webs were already read. (#163)
 
 ### Changed
 

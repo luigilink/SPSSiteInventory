@@ -128,6 +128,12 @@
     # Code and customization.
     & $flag 'UsesFullTrustCode' 'Full-trust code' ''
     & $flag 'UsesCustomFarmFeature' 'Custom farm feature' ''
+    & $count 'CustomFarmFeatureCount' 'Custom farm features activated' 'CustomFarmFeatureExamples'
+    # The farm solutions behind the features: what the site collections are grouped by.
+    $customSolution = @(([string]$Record.CustomFarmFeatureSolutions) -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($customSolution.Count -gt 0) {
+        & $add 'Custom farm solutions' ([string]$customSolution.Count) ($customSolution -join '; ')
+    }
     & $count 'SandboxSolutions' 'Sandbox solutions' ''
     & $count 'EventReceivers' 'Custom event receivers' 'EventReceiverExamples'
     & $count 'IgnoredEventReceivers' 'Ignored event receivers' ''
