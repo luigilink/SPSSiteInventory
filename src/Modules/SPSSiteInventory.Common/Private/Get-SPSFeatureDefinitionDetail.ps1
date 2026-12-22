@@ -7,7 +7,9 @@
         A feature definition (SPFeatureDefinition) has a DisplayName, which is the name of the folder of the
         feature, and a title that is localized: GetTitle gives it for a culture, with the resource references of
         the feature resolved. The title is read for the culture that is given (the UI culture of the session by
-        default), and falls back on the Title property when GetTitle is not there or fails.
+        default), and falls back on the Title property when GetTitle is not there, fails or does not resolve the
+        title. A title that is only a resource reference, such as $Resources:Contoso,Title;, was not resolved: it is
+        not a title, and reads as an empty string, so that the package of the solution can give one.
 
         A value that cannot be read is an empty string. The function does not throw, so that one definition that
         cannot be read does not stop the map of the farm solutions.
@@ -39,6 +41,7 @@
 
     $name = ''
     $title = ''
+    $unresolved = '^\$Resources:'
     if ($null -ne $Definition) {
         try {
             $name = ([System.String]$Definition.DisplayName).Trim()
@@ -52,12 +55,16 @@
         catch {
             Write-Verbose -Message "Could not read the title of the feature definition '$name' with GetTitle: $($_.Exception.Message)"
         }
-        if ([System.String]::IsNullOrWhiteSpace($title)) {
+        if ([System.String]::IsNullOrWhiteSpace($title) -or $title -match $unresolved) {
+            $title = ''
             try {
                 $title = ([System.String]$Definition.Title).Trim()
             }
             catch {
                 Write-Verbose -Message "Could not read the title of the feature definition '$name': $($_.Exception.Message)"
+            }
+            if ($title -match $unresolved) {
+                $title = ''
             }
         }
     }

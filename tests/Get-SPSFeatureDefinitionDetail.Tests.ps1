@@ -75,6 +75,17 @@ Describe 'Get-SPSFeatureDefinitionDetail' {
         (Get-Detail -Definition $definition -Culture 'en-US').Title | Should -Be 'Resolved title'
     }
 
+    It 'does not take a resource reference that was not resolved for a title: <Case>' -ForEach @(
+        @{ Case = 'GetTitle gives it and Title is a title'; Fails = $false; Titles = @{ 'en-US' = '$Resources:Contoso,Feature_Title;' }; Property = 'Title of the property'; Expected = 'Title of the property' }
+        @{ Case = 'GetTitle fails and Title is it'; Fails = $true; Titles = @{}; Property = '$Resources:Contoso,Feature_Title;'; Expected = '' }
+        @{ Case = 'GetTitle and Title give it'; Fails = $false; Titles = @{ 'en-US' = '$Resources:Contoso,Feature_Title;' }; Property = ' $resources:core,Feature_Title; '; Expected = '' }
+    ) {
+        $definition = New-Definition -TitleByCulture $Titles -GetTitleFails $Fails
+        $definition | Add-Member -NotePropertyName Title -NotePropertyValue $Property
+
+        (Get-Detail -Definition $definition -Culture 'en-US').Title | Should -BeExactly $Expected
+    }
+
     It 'gives empty texts, and does not throw, for a definition that has nothing to read' -ForEach @(
         @{ Case = 'an object without members'; Definition = [PSCustomObject]@{} }
         @{ Case = 'nothing'; Definition = $null }
