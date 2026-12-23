@@ -5,6 +5,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-23
+
 ### Added
 
 - A new optional `Collectors` section of the settings, with `Exclude`, a list of the signals whose collection is
