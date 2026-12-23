@@ -3,6 +3,8 @@
 BeforeAll {
     $repoRoot = Split-Path -Path $PSScriptRoot -Parent
     Import-Module -Name (Join-Path $repoRoot 'src/Modules/SPSSiteInventory.Common/SPSSiteInventory.Common.psd1') -Force
+    # There is no Workflow Manager here: it is taken as not connected, as it is where SharePoint is not installed.
+    Mock Get-SPSWorkflowSubscriptionCount -ModuleName SPSSiteInventory.Common { $null }
 
     function global:Get-SPAppInstance {
         param($Web)

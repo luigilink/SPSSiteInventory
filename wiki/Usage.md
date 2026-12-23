@@ -87,7 +87,7 @@ report pack, plus a dedicated farm-solution report, to the output folder:
 | `*-manifest-*.json` | Report-pack manifest with the layout version (`ReportPackVersion`), generation metadata, top-level counters, the durations of the scan (`Timing`) and file references. |
 | `*-sites-*.json` | Site inventory dataset used by the dashboard/report-pack consumers. |
 | `*-auth-*.json` | Authentication-by-web-application dataset (zone/provider summary + collection counts). |
-| `*-workflows-*.json` | Workflow/template-focused dataset (`Workflow2010Count`, `Workflow2010Examples`, `Workflow2013Count`, running-instance counts, template-compatibility and template-language review fields, status, category). |
+| `*-workflows-*.json` | Workflow/template-focused dataset (`Workflow2010Count`, `Workflow2010Examples`, `Workflow2013Count`, running-instance counts, template-compatibility and template-language review fields, status, `NotCollectedSignals`, category). |
 | `*-apps-*.json` | App-focused dataset (`AppInstanceCount`, `AppWebCount`, `AppInstanceExamples`, status, category). |
 | `*-permissions-*.json` | Permissions and policy dataset (`CustomPermissionLevelCount`/`Examples`, `EmailEnabledListCount`/`Examples`, `HtmlFileCount`/`Examples`, plus the web application values `BrowserFileHandling`, `WebAppPolicyCount`/`Examples` repeated per site collection, status, category). Web application failure rows (`InventoryScope` = `WebApplication`) are included so the policy values read for an application whose site collections could not be enumerated are kept. |
 | `*-publishing-*.json` | Publishing and customized-page dataset (`PublishingInfrastructureEnabled`, `PublishingWebCount`, `PublishingPageCount`, `PublishingPageLayoutCount`/`PublishingPageLayoutExamples`, `CustomizedPageCount`/`CustomizedPageExamples`, status, category). |
@@ -116,10 +116,45 @@ report pack, plus a dedicated farm-solution report, to the output folder:
 A signal that the operator skipped (`Collectors.Exclude`, or `LightScan.Exclude` for a large site collection)
 is not at 0: nobody looked. Its count and its
 examples are empty in the CSV and JSON files, `NotCollectedSignals` names it (in the inventory and in the
-topic files that carry `LowerBoundSignals`), the HTML report shows "Not collected" for it in the detail of the
+`*-permissions-*`, `*-large-content-*`, `*-collaboration-*` and `*-workflows-*` files, which hold the signals that
+can be not collected), the HTML report shows "Not collected" for it in the detail of the
 site collection and says in its summary box how many site collections did not collect it, and the reasons of
 the score say `not collected: <signal> (not scored)` when it has a weight or is blocking. The assessment is
-not `Partial` because of it. Without `Collectors.Exclude` and `LightScan`, `NotCollectedSignals` is empty everywhere.
+not `Partial` because of it. Without `Collectors.Exclude` and `LightScan`, and when Workflow Manager can be
+read (see below), `NotCollectedSignals` is empty everywhere.
+
+### Workflow Manager that cannot be read
+
+The SharePoint 2013 workflows run on Workflow Manager, and `Workflow2013Count` and
+`Workflow2013RunningInstanceCount` are read from it. When Workflow Manager is not connected to the web
+application of a site collection (a farm that has none, or a web application that is not registered with it), or
+cannot be reached, nobody can count them, and a 0 would say that none was found. So the two signals are not
+collected there, as for a skipped collector (see above): they are empty in the CSV and JSON files, named in
+`NotCollectedSignals`, shown as "Not collected" in the detail of the site collection, and the reasons of the score
+say `not collected: <signal> (not scored)` when they have a weight. A 0 in these columns always means that none
+was found.
+
+- A Workflow Manager that is **not connected** (SharePoint says so: `IsConnected` is false) is a setting of the farm,
+  not an error: the assessment is not `Partial` because of it, so that the category and the wave of the site
+  collections of a farm that has none do not change, and neither does the score.
+- A Workflow Manager that **cannot be checked or read** (SharePoint cannot create the manager or tell whether it is
+  connected, it cannot be reached, access is denied, or the site collection refuses the call, as one that is locked
+  read-only does) makes the site collection `Partial`, with a warning that gives the reason: nobody knows then whether
+  it is connected, so it is not taken for a farm that has none. The counts of the webs that were read before are not
+  kept, because a partial sum given as a count would be a lower bound that nobody says is one. Once a web cannot be
+  read, the other webs of the site collection are not asked, because the answer would be the same.
+- `Workflow2013RunningInstanceCount` alone is not collected when the instance API is not available (Workflow Manager is
+  connected and its subscriptions are read), and `Workflow2013Count` is kept. The assessment is not `Partial` because
+  of it.
+
+The log warns once for each web application whose Workflow Manager is not connected, and names the first site
+collection where it was seen; a read that failed on a site collection has its own warning. The HTML report says in
+its summary box how many site collections could not read it, whatever the reason, and what to do: connect the web
+application to Workflow Manager, or repair the connection, and run the inventory again. A site collection that read
+the workflows but not their running instances has a box of its own, because the connection is not its remedy: its
+instance API is not available. The manifest has `Summary.WorkflowManagerUnreadSiteCount` (0 when there are none),
+which counts the first and not the second. These signals are not in `Collectors.Exclude`: the operator does not skip
+them, and what they need is the connection, or the instance API, not a setting.
 
 ### Site collections read with the light profile
 
@@ -215,13 +250,13 @@ CSV/JSON rows describe site collections and any web-application enumeration fail
 | `SiteInventoryComplete` / `SiteInventoryWarnings` | Whether identity, size and root-web metadata were collected; warning text describes missing data |
 | `CustomizationInventoryComplete` | False means one or more customization signals may be missing |
 | `LowerBoundSignals` | The signals, as column names separated by `; `, whose count is a lower bound because a scan reached the cap of its `LargeContentThresholds` setting (`CheckedOutFileCount`, `FileVersionCount`, `PublishingPageLayoutCount`, `ScriptWebPartCount`, `HtmlFileCount`, `LargeExcelFileCount`, `AudienceTargetedListCount`, `AudienceTargetedItemCount` and `SiteNotebookCount`), or empty. The site collection is not `Partial` because of it and keeps its category and its wave, a warning says where the scan stopped, and the HTML report shows these counts as "at least". A scan that cannot read still makes the site collection `Partial` |
-| `NotCollectedSignals` | The signals, as column names separated by `; `, that were not collected because the operator skipped their collector (`Collectors.Exclude`, see [Configuration](Configuration#collectors-section)), or empty. The count and the examples of such a signal are empty, not 0 (see [Signals that were not collected](#signals-that-were-not-collected)). |
+| `NotCollectedSignals` | The signals, as column names separated by `; `, that were not collected because the operator skipped their collector (`Collectors.Exclude`, see [Configuration](Configuration#collectors-section)), or because Workflow Manager could not be read (`Workflow2013Count` and `Workflow2013RunningInstanceCount`, see [Workflow Manager that cannot be read](#workflow-manager-that-cannot-be-read)), or empty. The count and the examples of such a signal are empty, not 0 (see [Signals that were not collected](#signals-that-were-not-collected)). |
 | `ScanProfile` | `Full` or `Light`: `Light` when the site collection was read without the collectors of `LightScan.Exclude` because its size reached `LightScan.AboveSizeGB` (see [Configuration](Configuration#lightscan-section) and [Site collections read with the light profile](#site-collections-read-with-the-light-profile)), `Full` for the other site collections, and empty for a row that was not read as a site collection (a web application that could not be enumerated, a site collection that could not be opened). The signals that the light profile skipped are named in `NotCollectedSignals` |
 | `Workflow2010Count` | Active SharePoint 2010 workflow associations (legacy engine, retired in SPO); historical "previous version" associations are excluded when detectable |
-| `Workflow2013Count` | SharePoint 2013 workflow subscriptions (Workflow Manager) |
+| `Workflow2013Count` | SharePoint 2013 workflow subscriptions (Workflow Manager). Empty, and not 0, when Workflow Manager is not connected or cannot be read (see [Workflow Manager that cannot be read](#workflow-manager-that-cannot-be-read)): a 0 means that none was found |
 | `Workflow2010RunningInstanceCount` | Active SharePoint 2010 workflow runtime instances where counters are exposed, with those of the previous versions of a workflow, which can still run |
 | `Workflow2010Examples` | Up to five of the associations behind `Workflow2010Count` and `Workflow2010RunningInstanceCount`, the counted ones with the most running instances first, for example `Approval (list Documents, https://intranet/sites/team): 12 running instance(s)`; a previous version says `[previous version]`. The `*-workflow-associations-*` files give every association, by site collection. |
-| `Workflow2013RunningInstanceCount` | Active SharePoint 2013 workflow runtime instances where instance APIs are available |
+| `Workflow2013RunningInstanceCount` | Active SharePoint 2013 workflow runtime instances where instance APIs are available. Empty, and not 0, where they are not, or when Workflow Manager cannot be read |
 | `AppInstanceCount` / `AppInstanceExamples` | SharePoint add-in instances detected across the site collection and up to five examples (name + web URL) |
 | `AppWebCount` | Number of webs identified as app webs (`APP#*` / `IsAppWeb`) |
 | `PublishingInfrastructureEnabled` | The SharePoint Server Publishing Infrastructure site collection feature is active |

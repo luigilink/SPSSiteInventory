@@ -91,6 +91,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   custom one reliably, and matching on them would hide custom levels. The levels are still recognized by
   name (`PermissionLevels.BuiltInNames`); the Configuration wiki page and the code say why. (#136)
 
+### Fixed
+
+- A Workflow Manager that is not connected, or that cannot be read, is no longer reported as 0 workflow.
+  `Workflow2013Count` and `Workflow2013RunningInstanceCount` stayed at 0 when Workflow Manager was not connected to the
+  web application of a site collection (and the running instances when their API was missing), so that a 0 did not
+  prove that a farm had no SharePoint 2013 workflow (#134). They are now not collected there, as for a collector that the
+  operator skips: they are empty and not 0 in the CSV and JSON files, `NotCollectedSignals` names them (the
+  `*-workflows-*` file, which holds them, gets that column), the HTML report shows "Not collected" in the detail of
+  the site collection, leaves the site collections out of the share of the risk indicator of the running instances,
+  and says in a box of its summary how many site collections could not read Workflow Manager and what to do (connect
+  the web application to it, or repair the connection), and in another box how many only lack the running instances
+  because their API is not available there, which the connection does not change. The reasons of the score say `not
+  collected: <signal> (not scored)` when the signal has a weight, and the manifest has the new
+  `Summary.WorkflowManagerUnreadSiteCount`, for the site collections that could not read Workflow Manager. The log
+  warns once for each web application whose Workflow Manager is not connected, with the first site collection where it
+  was seen. A Workflow Manager that is not connected (`IsConnected` is false) does not make the assessment `Partial`, so
+  that the category, the wave and the score of the site collections of a farm that has none do not change. One that
+  cannot be checked or read (the manager cannot be created, `IsConnected` cannot be read, or the read fails) still makes
+  it `Partial`, with a warning that gives the reason, because nobody knows then whether it is connected, and the site
+  collection no longer gets the partial sum of the webs that were read as a count. Once a web cannot be read, the other
+  webs of the site collection are not asked. A farm that has no Workflow Manager shows empty cells where it showed 0:
+  read the columns by name, and take an empty value for not collected. A 0 in these columns now always means that none
+  was found. (#134)
+
 ## [2.3.1] - 2026-11-23
 
 ### Changed

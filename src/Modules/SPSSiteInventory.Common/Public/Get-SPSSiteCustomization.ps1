@@ -66,10 +66,20 @@
           stay exact. When the rows cannot be built, the site keeps its counts, and a warning gives
           the reason.
         - Workflow2013Count counts Workflow Manager subscriptions (the SharePoint 2013
-          platform), read through WorkflowServicesManager. This is best-effort: when
-          Workflow Manager is not connected the count stays at 0 rather than failing.
+          platform), read through WorkflowServicesManager. When Workflow Manager is not
+          connected to the web application, or cannot be read, nobody can count them: the signal
+          is not collected, which is not the same as 0 (it is $null, and NotCollectedSignals names
+          it), so that a 0 always means that none was found. A farm that has no Workflow Manager
+          (IsConnected is false) does not make the collection partial for that. A Workflow Manager
+          that cannot be checked (the manager cannot be created, or IsConnected cannot be read) or
+          read (it cannot be reached, access is denied, or the site collection refuses the call, as
+          one that is locked read-only does) does: a warning gives the reason, because nobody knows
+          then whether it is connected. Once a web cannot be read the other webs of the site
+          collection are not asked, because the answer would be the same. WorkflowManagerNotConnected
+          is true when it is not connected (IsConnected is false): it is not a column, and the
+          assessment reads it to say so in the log.
         - Workflow2013RunningInstanceCount counts active Workflow Manager instances where
-          the instance API is available.
+          the instance API is available, and is not collected where it is not.
 
         InfoPathFormCount counts the InfoPath-driven lists and libraries on the site
         (InfoPath form libraries, and lists whose forms were customized with InfoPath).
@@ -230,7 +240,9 @@
         A collector that the operator skipped (Collectors.Exclude of the settings, see ExcludedCollector) does
         not run: its signal is not collected, which is not the same as 0. The signal and its examples are $null
         and NotCollectedSignals names the signals, as the names of their columns separated by a semicolon, or is
-        empty. A skipped collector does not make the collection partial.
+        empty. A skipped collector does not make the collection partial. The signals of the SharePoint 2013
+        workflows (Workflow2013Count, Workflow2013RunningInstanceCount) are not collected in the same way when
+        Workflow Manager cannot be read.
 
         ContentTypes contains web definitions and list bindings, including standard
         types. ContentTypeCount counts distinct web-definition IDs in the collection;
@@ -517,6 +529,11 @@
     $alertRowsLeftOut = $false
     $unreadableAlertCount = 0
     $maxAlertWarnings = 5
+    # The SharePoint 2013 platform: no web could be read (Workflow Manager is not connected, or a read failed), or
+    # only the running instances could not. Either way a count would be a 0 that nobody measured.
+    $workflowManagerUnread = $false
+    $workflowRunningUnread = $false
+    $workflowManagerNotConnected = $false
     $unreadablePageCount = 0
     $maxPageWarnings = 5
     $publishingLayouts = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -1861,22 +1878,35 @@
                     Write-Warning -Message "Could not read the alerts on web '$($web.Url)': $($_.Exception.Message)"
                 }
 
-                # SharePoint 2013 platform: Workflow Manager subscriptions. An unavailable
-                # optional API stays best-effort; a connected read failure is incomplete data.
-                try {
-                    $workflowSubscriptionCount = Get-SPSWorkflowSubscriptionCount -Web $web
-                    if ($null -ne $workflowSubscriptionCount) {
-                        $signals.Workflow2013Count += [int]$workflowSubscriptionCount
+                # SharePoint 2013 platform: Workflow Manager subscriptions. A Workflow Manager that is not connected,
+                # or that cannot be read, gives no count: the signals are not collected, so that a 0 always means that
+                # none was found. Only a Workflow Manager that is not connected (IsConnected is false) is a setting of
+                # the farm: one that cannot be checked or read raises, and is a warning and a partial assessment. The
+                # connection is a setting of the web application, so once a web cannot be read the other webs of the
+                # site collection are not asked.
+                if (-not $workflowManagerUnread) {
+                    try {
+                        $workflowSubscriptionCount = Get-SPSWorkflowSubscriptionCount -Web $web
+                        if ($null -eq $workflowSubscriptionCount) {
+                            $workflowManagerUnread = $true
+                            $workflowManagerNotConnected = $true
+                        }
+                        else {
+                            $signals.Workflow2013Count += [int]$workflowSubscriptionCount
+                            $workflowRunningCount = Get-SPSWorkflowRunningInstanceCount -Web $web
+                            if ($null -eq $workflowRunningCount) {
+                                $workflowRunningUnread = $true
+                            }
+                            else {
+                                $signals.Workflow2013RunningInstanceCount += [int]$workflowRunningCount
+                            }
+                        }
                     }
-
-                    $workflowRunningCount = Get-SPSWorkflowRunningInstanceCount -Web $web
-                    if ($null -ne $workflowRunningCount) {
-                        $signals.Workflow2013RunningInstanceCount += [int]$workflowRunningCount
+                    catch {
+                        $workflowManagerUnread = $true
+                        $signals.CustomizationInventoryComplete = $false
+                        Write-Warning -Message "Workflow Manager subscriptions or running instances could not be read on web '$($web.Url)', so Workflow2013Count and Workflow2013RunningInstanceCount are not collected for site collection '$($Site.Url)': $($_.Exception.Message)"
                     }
-                }
-                catch {
-                    $signals.CustomizationInventoryComplete = $false
-                    Write-Warning -Message "Workflow Manager subscriptions or running instances could not be read on web '$($web.Url)': $($_.Exception.Message)"
                 }
 
                 if ($web.HasUniqueRoleAssignments) {
@@ -2100,6 +2130,16 @@
     if ($notCollectedName.Count -gt 0) {
         $collectorOption = Get-SPSCollectorOption -Settings @{ Exclude = $ExcludedCollector }
         Add-SPSNotCollectedSignal -Signals $signals -Name $collectorOption.NotCollected -Column $collectorOption.Column
+    }
+    # A Workflow Manager that was not connected, or that could not be read, did not look either: a 0 would say that none was found.
+    # WorkflowManagerNotConnected is not a column: the assessment reads it to tell, once for each web application, that Workflow
+    # Manager is not connected, which a read that failed on one site collection (a warning of its own) does not say.
+    $signals.WorkflowManagerNotConnected = $workflowManagerNotConnected
+    if ($workflowManagerUnread) {
+        Add-SPSNotCollectedSignal -Signals $signals -Name @(Get-SPSWorkflowManagerSignalName)
+    }
+    elseif ($workflowRunningUnread) {
+        Add-SPSNotCollectedSignal -Signals $signals -Name 'Workflow2013RunningInstanceCount'
     }
     $modernBlockers = Get-SPSModernBlocker -Signals $signals
     $signals.ModernBlockerCount = $modernBlockers.Count

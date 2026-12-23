@@ -1,6 +1,8 @@
 ﻿BeforeAll {
     $repoRoot = Split-Path -Path $PSScriptRoot -Parent
     Import-Module -Name (Join-Path $repoRoot 'src/Modules/SPSSiteInventory.Common/SPSSiteInventory.Common.psd1') -Force
+    # There is no Workflow Manager here: it is taken as not connected, as it is where SharePoint is not installed.
+    Mock Get-SPSWorkflowSubscriptionCount -ModuleName SPSSiteInventory.Common { $null }
 
     Add-Type -TypeDefinition @'
 using System;
@@ -1342,7 +1344,7 @@ Describe 'Get-SPSSiteCustomization content types' {
         ($warnings -join ';') | Should -Match 'Query throttled'
     }
 
-    It 'keeps running workflow counts at zero when Workflow Manager APIs are unavailable' {
+    It 'does not report a count when Workflow Manager is not connected or cannot be read: the signals are not collected, and the site collection stays complete' {
         $web = Get-TestWeb -Definitions @() -Bindings @()
         $site = [PSCustomObject]@{
             Url = 'https://intranet.contoso.com/sites/team'
@@ -1353,11 +1355,13 @@ Describe 'Get-SPSSiteCustomization content types' {
         Mock Get-SPSWorkflowSubscriptionCount -ModuleName SPSSiteInventory.Common { $null }
         Mock Get-SPSWorkflowRunningInstanceCount -ModuleName SPSSiteInventory.Common { $null }
 
-        $signals = Get-SPSSiteCustomization -Site $site
+        $signals = Get-SPSSiteCustomization -Site $site -WarningVariable warnings -WarningAction SilentlyContinue
 
-        $signals.Workflow2013Count | Should -Be 0
-        $signals.Workflow2013RunningInstanceCount | Should -Be 0
+        $signals.Workflow2013Count | Should -BeNullOrEmpty
+        $signals.Workflow2013RunningInstanceCount | Should -BeNullOrEmpty
+        $signals.NotCollectedSignals | Should -BeExactly 'Workflow2013Count; Workflow2013RunningInstanceCount'
         $signals.CustomizationInventoryComplete | Should -BeTrue
+        @($warnings) | Should -HaveCount 0
     }
 
     It 'preserves sandbox, site-feature, and InfoPath read failures as warnings' {

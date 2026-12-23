@@ -105,6 +105,8 @@
     $siteTotal = $Inventory.Count
     $siteIndex = 0
     $siteDuration = [System.Collections.Generic.List[object]]::new()
+    # The web applications whose Workflow Manager could not be read, so that the log says it once for each and not for every site collection.
+    $workflowManagerNoticeGiven = [System.Collections.Generic.HashSet[System.String]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $largeSiteSizeThresholdGb = Get-SPSNumericThreshold -Thresholds $LargeContentThresholds -Name 'LargeSiteSizeGB' -DefaultValue 100 -MinimumValue 0
 
     try {
@@ -157,6 +159,20 @@
                 $signals = Get-SPSSiteCustomization -Site $site -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -SolutionAssemblyIndex $SolutionAssemblyIndex -ExcludedCollector $siteExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -CustomFeatureCatalog $CustomFeatureCatalog -ScanHtmlFile:$scanHtmlFile -WarningVariable customizationWarnings
                 foreach ($warning in $customizationWarnings) {
                     $siteWarnings.Add([string]$warning)
+                }
+                # A Workflow Manager that is not connected leaves the SharePoint 2013 workflow signals not collected in every site collection
+                # of its web application, which would otherwise show only as 0. A read that failed on one site collection has a warning of its own.
+                if ($signals['WorkflowManagerNotConnected'] -eq $true) {
+                    $workflowManagerWebApplication = ''
+                    foreach ($webApplicationProperty in 'WebAppUrl', 'WebApp') {
+                        if ([System.String]::IsNullOrEmpty($workflowManagerWebApplication) -and $null -ne $item.PSObject.Properties[$webApplicationProperty]) {
+                            $workflowManagerWebApplication = [System.String]$item.$webApplicationProperty
+                        }
+                    }
+                    if ([System.String]::IsNullOrEmpty($workflowManagerWebApplication)) { $workflowManagerWebApplication = '(unknown)' }
+                    if ($workflowManagerNoticeGiven.Add($workflowManagerWebApplication)) {
+                        $null = Add-SPSInventoryEvent -Message ("Workflow Manager is not connected to the web application '{0}' (first seen on {1}). The SharePoint 2013 workflows are not counted in its site collections: Workflow2013Count and Workflow2013RunningInstanceCount are not collected there, and the reports show them as not collected, which is not the same as 0. Connect the web application to Workflow Manager to count them." -f $workflowManagerWebApplication, $item.Url) -Level Warning
+                    }
                 }
                 $signals['SizeGB'] = $item.SizeGB
                 $signals['HasFbaZone'] = $item.HasFbaZone
