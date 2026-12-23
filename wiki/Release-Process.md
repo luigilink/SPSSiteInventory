@@ -17,7 +17,7 @@ The single source of truth for the version is `ModuleVersion` in
 1. Ensure `main` is green (Pester + PSScriptAnalyzer).
 2. Bump `ModuleVersion` in the module manifest.
 3. Move the relevant `CHANGELOG.md` entries from **Unreleased** into a new version section with the date.
-4. Update `RELEASE-NOTES.md` with the highlights of the release (this file becomes the GitHub Release body).
+4. Replace `RELEASE-NOTES.md` with the notes of this version only, in the [light format](#release-notes) (this file becomes the GitHub Release body).
 5. Commit, open a PR, and merge to `main`.
 6. Tag the merge commit `vX.Y.Z` and push the tag:
 
@@ -27,6 +27,21 @@ The single source of truth for the version is `ModuleVersion` in
    ```
 
 Before step 6, you can test the release on a lab farm: see [Lab testing](Lab-Testing).
+
+## Release notes
+
+`RELEASE-NOTES.md` is published **verbatim** as the body of the GitHub Release. It holds **only** the version that is released (replace the file, never add to it) and it must be readable on its own, since people read it before they upgrade. Since **2.4.0** the notes are **light**: `CHANGELOG.md` keeps the full paragraph of each change and the notes do not repeat it.
+
+| Block | What it holds |
+|---|---|
+| Summary | Two to four sentences: what the release does, and what a farm will notice at its first run. |
+| `### Added`, `### Changed`, `### Fixed` | One bullet for each change, **a few lines at most**: what it does, whether it is on by default, what changes at the first run, a link to its wiki page and the issue numbers. |
+| `### Upgrading from X.Y.x` | Kept in full: what to change (usually nothing), what to expect at the first run, the new columns and files. |
+| `### What has been tested` | Kept in full: what was tried on a farm, and **what was not**. |
+| `### Known issues` | Kept in full, with the issue numbers. |
+| `### Not in this release` | Kept in full: what is planned for the next versions, with the issue numbers. |
+
+End the notes with a link to the change log **of the tag** (`https://github.com/luigilink/SPSSiteInventory/blob/vX.Y.Z/CHANGELOG.md`). A relative link does not resolve in the body of a release, so the links to the wiki use its full address too.
 
 ## What the automation does
 
