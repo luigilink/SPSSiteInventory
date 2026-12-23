@@ -885,14 +885,26 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
         [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) reached the cap of a scan, so some counts are lower bounds there (shown as &quot;at least&quot; in the detail of the site collection): {1}. A cap alone does not make a site collection partial or change its category and wave; raise the caps of LargeContentThresholds to read more.</div>' -f $lowerBoundSiteCount, (ConvertTo-SPSHtmlText -Value $lowerBoundText)))
     }
     # A collector that the operator skipped (Collectors.Exclude) leaves a signal that was not collected: it is not a 0.
+    # So does a Workflow Manager that cannot be read, but its remedy is not a setting: each has its own box.
+    $workflowManagerSignal = @(Get-SPSWorkflowManagerSignalName)
     $notCollectedSiteCount = 0
     $notCollectedTotal = @{}
+    $workflowManagerSiteCount = 0
+    $workflowManagerTotal = @{}
     foreach ($notCollectedSite in $siteRecords) {
         $notCollectedName = @(Get-SPSNotCollectedSignalName -Value $notCollectedSite.NotCollectedSignals)
-        if ($notCollectedName.Count -gt 0) {
+        $skippedName = @($notCollectedName | Where-Object { $workflowManagerSignal -notcontains $_ })
+        $unreadName = @($notCollectedName | Where-Object { $workflowManagerSignal -contains $_ })
+        if ($skippedName.Count -gt 0) {
             $notCollectedSiteCount++
-            foreach ($name in $notCollectedName) {
+            foreach ($name in $skippedName) {
                 $notCollectedTotal[$name] = 1 + [int]$notCollectedTotal[$name]
+            }
+        }
+        if ($unreadName.Count -gt 0) {
+            $workflowManagerSiteCount++
+            foreach ($name in $unreadName) {
+                $workflowManagerTotal[$name] = 1 + [int]$workflowManagerTotal[$name]
             }
         }
     }
@@ -903,6 +915,14 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
                 ForEach-Object { '{0} ({1})' -f $_, $notCollectedTotal[$_] }
         ) -join ', '
         [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) did not collect some signals (shown as &quot;Not collected&quot; in the detail of the site collection and empty in the CSV and JSON files): {1}. A signal that was not collected is not a 0: nobody looked, so the site collections that have it are not counted in the risk indicators and the score does not include it. Remove the signal from Collectors.Exclude (or from LightScan.Exclude) in the settings to collect it.</div>' -f $notCollectedSiteCount, (ConvertTo-SPSHtmlText -Value $notCollectedText)))
+    }
+    if ($workflowManagerSiteCount -gt 0) {
+        $workflowManagerText = @(
+            $workflowManagerTotal.Keys |
+                Sort-Object -Property @{ Expression = { $workflowManagerTotal[$_] }; Descending = $true }, @{ Expression = { $_ } } |
+                ForEach-Object { '{0} ({1})' -f $_, $workflowManagerTotal[$_] }
+        ) -join ', '
+        [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) could not read Workflow Manager, so their SharePoint 2013 workflows are not counted (shown as &quot;Not collected&quot; in the detail of the site collection and empty in the CSV and JSON files): {1}. Workflow Manager is not connected to their web application, or it cannot be reached, or it refuses the read (a site collection locked read-only does, and its warning says so). A 0 would not mean that there is none: nobody could look, so the site collections that have these signals are not counted in the risk indicators and the score does not include them. Connect the web application to Workflow Manager, or repair the connection, and run the inventory again to count them.</div>' -f $workflowManagerSiteCount, (ConvertTo-SPSHtmlText -Value $workflowManagerText)))
     }
     # A site collection that reached the size of the light profile (LightScan in the settings) was read without some collectors.
     $lightScanSiteCount = 0

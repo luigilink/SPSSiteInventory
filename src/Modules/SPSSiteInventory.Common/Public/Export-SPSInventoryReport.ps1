@@ -40,7 +40,10 @@
         `*-custom-farm-features-*`, as CSV and JSON too, and a Custom farm features section to the HTML report.
 
         The manifest counts the site collections that were read with the light profile (ScanProfile Light, see the
-        LightScan section of the settings) in Summary.LightScanSiteCount, which is 0 when there are none.
+        LightScan section of the settings) in Summary.LightScanSiteCount, which is 0 when there are none. It counts
+        the site collections whose SharePoint 2013 workflow signals were not collected because Workflow Manager could
+        not be read (NotCollectedSignals names Workflow2013Count or Workflow2013RunningInstanceCount) in
+        Summary.WorkflowManagerUnreadSiteCount, which is 0 when there are none.
 
         Web rows (one for each web of each site collection, from Invoke-SPSWebReport) add `*-webs-*`, as CSV
         and JSON, and nothing to the HTML report, which stays light.
@@ -407,6 +410,7 @@
                 Url = $record.Url
                 WebApp = $record.WebApp
                 AssessmentStatus = $record.AssessmentStatus
+                NotCollectedSignals = $record.NotCollectedSignals
                 Category = $record.Category
                 Workflow2010Count = $record.Workflow2010Count
                 Workflow2010RunningInstanceCount = $record.Workflow2010RunningInstanceCount
@@ -855,6 +859,9 @@
         }
     }
 
+    # The site collections whose SharePoint 2013 workflow signals are not collected because Workflow Manager could not be read.
+    $workflowManagerSignal = @(Get-SPSWorkflowManagerSignalName)
+
     $manifest = [PSCustomObject]@{
         ReportPackVersion = '1.0'
         GeneratedOn = (Get-Date).ToString('o')
@@ -878,6 +885,7 @@
             SolutionPackageIssueCount = if ($solutionPackageRecords.Count -gt 0) { @($solutionPackageRecords | Where-Object { [string]$_.Status -ne 'Inspected' }).Count } else { $null }
             WebCount = if ($PSBoundParameters.ContainsKey('Webs')) { @($Webs).Count } else { $null }
             LightScanSiteCount = @($siteRecords | Where-Object { [string]$_.ScanProfile -eq 'Light' }).Count
+            WorkflowManagerUnreadSiteCount = @($siteRecords | Where-Object { @(Get-SPSNotCollectedSignalName -Value $_.NotCollectedSignals | Where-Object { $workflowManagerSignal -contains $_ }).Count -gt 0 }).Count
         }
         Timing = $Timing
         Files = [PSCustomObject]@{

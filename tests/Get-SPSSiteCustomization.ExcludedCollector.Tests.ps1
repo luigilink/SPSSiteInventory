@@ -9,6 +9,10 @@ BeforeAll {
         @()
     }
 
+    # These tests are about the collectors that the operator skips: a Workflow Manager that is connected and has nothing is not their subject.
+    Mock Get-SPSWorkflowSubscriptionCount -ModuleName SPSSiteInventory.Common { 0 }
+    Mock Get-SPSWorkflowRunningInstanceCount -ModuleName SPSSiteInventory.Common { 0 }
+
     # A document library that answers each scan with one file and records the queries it receives.
     function New-TestLibrary {
         $library = [PSCustomObject]@{

@@ -227,9 +227,12 @@ Workflows are split by platform because their migration cost differs:
   direct remediation, so they are weighted less than their 2010 counterparts. They
   were nevertheless **retired in SharePoint Online** on 2 April 2026, so every one
   needs a rebuild, for example with Power Automate: the `Workflow2013` alert is `High`,
-  like the `Workflow2010` one.
+  like the `Workflow2010` one. When Workflow Manager is not connected or cannot be read,
+  the signal is not collected and the score does not count it (see
+  [Usage](Usage#workflow-manager-that-cannot-be-read)).
 - `Workflow2013RunningInstanceCount` — active runtime instances on the 2013
-  platform when Workflow Manager instance APIs are available.
+  platform when Workflow Manager instance APIs are available (not collected where they
+  are not, or when Workflow Manager cannot be read).
 - `AppInstanceCount` — SharePoint add-in instances detected across the site
   collection. This helps estimate add-in replacement effort.
 - `AppWebCount` — webs identified as app webs (`APP#*` / `IsAppWeb`), which are
@@ -960,6 +963,9 @@ that can be skipped.
 
 `Workflow2010Count` and `InfoPathFormCount` are mandatory: they are cheap to collect and they are the
 core of the assessment, so the list rejects them, and so it does any signal that is not in the table.
+The signals of the SharePoint 2013 workflows are not in the table either, and the operator does not skip
+them: they are not collected when Workflow Manager is not connected or cannot be read (see
+[Usage](Usage#workflow-manager-that-cannot-be-read)).
 
 A skipped signal is **not collected**, which is not the same as 0, and the outputs say so, so that a 0
 never means "not looked at" (the same way as `LowerBoundSignals` does for a scan that reached its cap):
