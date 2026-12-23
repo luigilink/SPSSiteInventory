@@ -17,6 +17,14 @@
         of all the site collections in CustomFarmFeatures of the result (see Get-SPSSiteCustomization).
         CustomFeatureCatalog gives the name, the title and the farm solution of each feature (see
         Get-SPSCustomFeatureCatalog).
+
+        A site collection whose size (SizeGB of the inventory) reaches LightScan.AboveSizeGB is read with the light
+        profile: the collectors that LightScan.Exclude names are skipped for it, in addition to the ExcludedCollector
+        ones, so that their signals are not collected there (NotCollectedSignals), which is not the same as 0. The
+        size is known before the site collection is opened, and a size that is not known gives the full profile.
+        ScanProfile says which profile each site collection was read with, Full or Light, and is empty for a row that
+        was not read as a site collection. The profile does not make the assessment partial, and the log says it in
+        the line of the duration of a site collection.
     #>
     [CmdletBinding()]
     [OutputType([System.Management.Automation.PSCustomObject])]
@@ -70,7 +78,12 @@
         [Parameter()]
         [AllowNull()]
         [System.Collections.IDictionary]
-        $CustomFeatureCatalog = $null
+        $CustomFeatureCatalog = $null,
+
+        [Parameter()]
+        [AllowNull()]
+        [System.Collections.IDictionary]
+        $LightScan = @{}
     )
 
     # Fail before any site is read when the alert settings or the target mode are invalid.
@@ -78,6 +91,7 @@
     $null = Get-SPSTargetProfile -TargetMode $TargetMode
     $null = Get-SPSCollectorOption -Settings @{ Exclude = $ExcludedCollector }
     $null = Get-SPSEventReceiverOption -Settings @{ IgnoreAssemblies = $IgnoredEventReceiverAssembly }
+    $lightScanOption = Get-SPSLightScanOption -Settings $LightScan
 
     $contentTypes = [System.Collections.Generic.List[object]]::new()
     $managedMetadataLists = [System.Collections.Generic.List[object]]::new()
@@ -109,6 +123,8 @@
             }
 
             $site = $null
+            # The profile is decided once the site collection is opened: a row that is not read has none.
+            $scanProfile = ''
             $siteWarnings = [System.Collections.Generic.List[string]]::new()
             $siteInventoryComplete = $true
             if ($null -ne $item.PSObject.Properties['SiteInventoryComplete']) {
@@ -131,7 +147,14 @@
                 $customizationWarnings = @()
                 # HTML files only matter where browser file handling is Permissive; SharePoint Online enforces Strict.
                 $scanHtmlFile = [string]$item.BrowserFileHandling -eq 'Permissive'
-                $signals = Get-SPSSiteCustomization -Site $site -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -SolutionAssemblyIndex $SolutionAssemblyIndex -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -CustomFeatureCatalog $CustomFeatureCatalog -ScanHtmlFile:$scanHtmlFile -WarningVariable customizationWarnings
+                # A site collection that reaches the size of the light profile is read without the collectors of LightScan.Exclude.
+                $siteExcludedCollector = $ExcludedCollector
+                $scanProfile = 'Full'
+                if (Test-SPSLightScanSite -Option $lightScanOption -SizeGB $item.SizeGB) {
+                    $scanProfile = 'Light'
+                    $siteExcludedCollector = @($ExcludedCollector) + @($lightScanOption.Exclude | Where-Object { $ExcludedCollector -notcontains $_ })
+                }
+                $signals = Get-SPSSiteCustomization -Site $site -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings -SolutionAssemblyIndex $SolutionAssemblyIndex -ExcludedCollector $siteExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -CustomFeatureCatalog $CustomFeatureCatalog -ScanHtmlFile:$scanHtmlFile -WarningVariable customizationWarnings
                 foreach ($warning in $customizationWarnings) {
                     $siteWarnings.Add([string]$warning)
                 }
@@ -230,6 +253,7 @@
                     AssessmentWarnings = $groupedWarnings -join '; '
                     LowerBoundSignals = $signals['LowerBoundSignals']
                     NotCollectedSignals = $signals['NotCollectedSignals']
+                    ScanProfile = $scanProfile
                     Workflow2010Count = $signals['Workflow2010Count']
                     Workflow2010RunningInstanceCount = $signals['Workflow2010RunningInstanceCount']
                     Workflow2010Examples = $signals['Workflow2010Examples']
@@ -356,6 +380,7 @@
                     AssessmentWarnings = $groupedWarnings -join '; '
                     LowerBoundSignals = ''
                     NotCollectedSignals = ''
+                    ScanProfile = $scanProfile
                     Workflow2010Count = $null
                     Workflow2010RunningInstanceCount = $null
                     Workflow2010Examples = $null
@@ -453,7 +478,10 @@
                     $siteSeconds = [System.Math]::Round($siteWatch.Elapsed.TotalSeconds, 1)
                     $siteStatus = if ($scored.Count -gt $scoredBefore) { [System.String]$scored[$scored.Count - 1].AssessmentStatus } else { 'Failed' }
                     $siteDuration.Add([PSCustomObject]@{ Url = [System.String]$item.Url; Seconds = $siteSeconds; AssessmentStatus = $siteStatus })
-                    Add-SPSInventoryEvent -Message ('Site collection {0}/{1} done in {2} ({3}): {4}' -f $siteIndex, $siteTotal, (Format-SPSDuration -Seconds $siteSeconds), $siteStatus, $item.Url) -Level Information | Out-Host
+                    # A site collection read with the light profile says so, because its duration is not the one of a full read.
+                    $siteStatusText = $siteStatus
+                    if ($scanProfile -eq 'Light') { $siteStatusText = '{0}, light scan' -f $siteStatus }
+                    Add-SPSInventoryEvent -Message ('Site collection {0}/{1} done in {2} ({3}): {4}' -f $siteIndex, $siteTotal, (Format-SPSDuration -Seconds $siteSeconds), $siteStatusText, $item.Url) -Level Information | Out-Host
                 }
             }
         }

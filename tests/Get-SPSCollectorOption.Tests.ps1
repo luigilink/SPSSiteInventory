@@ -58,6 +58,15 @@ Describe 'Get-SPSCollectorOption' {
         { Get-Option -Settings @{ Exclude = @($Name) } } | Should -Throw -ExpectedMessage "*Collectors.Exclude names '$Name', which is not a collector that can be skipped*FileVersionCount, CheckedOutFileCount*"
     }
 
+    It 'names the setting that holds the list in its messages: Collectors.Exclude by default, and the one that it is given' {
+        { Get-Option -Settings @{ Exclude = 5 } } | Should -Throw -ExpectedMessage 'Collectors.Exclude must be a list of signal names*'
+        { Get-Option -Settings @{ Exclude = @('Workflow2010Count') } } | Should -Throw -ExpectedMessage 'Collectors.Exclude cannot skip Workflow2010Count*'
+        { Get-Option -Settings @{ Exclude = @('Nope') } } | Should -Throw -ExpectedMessage "Collectors.Exclude names 'Nope'*"
+        { & $script:Module { param ($Section) Get-SPSCollectorOption -Settings $Section -SettingName 'LightScan.Exclude' } @{ Exclude = 5 } } | Should -Throw -ExpectedMessage 'LightScan.Exclude must be a list of signal names*'
+        { & $script:Module { param ($Section) Get-SPSCollectorOption -Settings $Section -SettingName 'LightScan.Exclude' } @{ Exclude = @('InfoPathFormCount') } } | Should -Throw -ExpectedMessage 'LightScan.Exclude cannot skip InfoPathFormCount*'
+        { & $script:Module { param ($Section) Get-SPSCollectorOption -Settings $Section -SettingName 'LightScan.Exclude' } @{ Exclude = @('Nope') } } | Should -Throw -ExpectedMessage "LightScan.Exclude names 'Nope'*"
+    }
+
     It 'rejects a value that is not a list of names, and a setting other than Exclude' {
         foreach ($bad in @(5, $true, @{ A = 1 }, @('FileVersionCount', 3), @('FileVersionCount', ''))) {
             { Get-Option -Settings @{ Exclude = $bad } } | Should -Throw -ExpectedMessage '*Collectors.Exclude must be a list of signal names*'

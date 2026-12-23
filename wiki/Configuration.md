@@ -18,6 +18,7 @@ and adjust it. No client-specific value ships in the repository.
 | `LogRetentionDays` | int | Days of run logs kept under the `Logs` folder. |
 | `LargeContentThresholds` | hashtable | Thresholds for large-content parity signals (large site/list/view, checked-out files, file versions). Optional; defaults apply when omitted. |
 | `Collectors` | hashtable | Optional. `Exclude`: the signals whose collection is skipped to speed up the scan of a very large farm (see [Collectors](#collectors-section)). Nothing is skipped by default. |
+| `LightScan` | hashtable | Optional. `AboveSizeGB` and `Exclude`: the collectors that are skipped only for the site collections that reach that size, so that a few huge site collections do not make the scan too long (see [LightScan](#lightscan-section)). Off by default. |
 | `EventReceivers` | hashtable | Optional. `IgnoreAssemblies`: the assemblies, as names or wildcard patterns, whose event receivers are left out of the `EventReceivers` signal and of the score, such as an antivirus or a backup agent (see [EventReceivers](#eventreceivers-section)). Nothing is ignored by default. |
 | `WebReport` | hashtable | Optional. `Enabled`: turns on the web report, one row for each web of every site collection, in the `*-webs-*` CSV and JSON files (see [WebReport](#webreport-section)). Off by default. |
 | `TemplateParity` | hashtable | Template compatibility and language rules (supported/unsupported/review mapping, optional language allow-list). Optional; built-in defaults apply when omitted. |
@@ -977,7 +978,60 @@ never means "not looked at" (the same way as `LowerBoundSignals` does for a scan
   weight or is blocking, so that the score and the category are not read as if it had been checked.
 
 A skipped collector does not make the assessment `Partial`: the operator chose to skip it. Leave the
-signal out of `Collectors.Exclude` to collect it again.
+signal out of `Collectors.Exclude` to collect it again. To skip collectors only for the site
+collections that are large, see the [LightScan section](#lightscan-section).
+
+## LightScan section
+
+```powershell
+LightScan = @{
+    # A site collection of at least this size, in GB, is read with the light profile
+    AboveSizeGB = 500
+    # The collectors that are skipped for it, in addition to those of Collectors.Exclude
+    Exclude = @('FileVersionCount', 'CheckedOutFileCount', 'LargeExcelFileCount')
+}
+```
+
+On a very large farm a few site collections hold most of the content, and the collectors that read
+the files of every library take most of the time there. `Collectors.Exclude` skips a collector for
+every site collection; `LightScan` skips some of them only for the site collections that are large,
+and the others are read in full. A site collection reaches the size when its `SizeGB` in the inventory
+is at or above `AboveSizeGB`. The size is the storage that SharePoint reports for the site
+collection, and it is read before the site collection is opened, so the choice costs nothing.
+
+A site collection that reaches the size is read with the *light profile*: the collectors of
+`LightScan.Exclude` do not run for it, in addition to those of `Collectors.Exclude`. The names are
+those of the table of the [Collectors section](#collectors-section), in any case. A skipped signal is
+reported as the `Collectors.Exclude` ones are:
+
+- the signals of those collectors are **not collected**, which is not the same as 0: they are empty
+  in the CSV and JSON files, `NotCollectedSignals` names them, the HTML report shows "Not collected",
+  and the reasons of the score say `not collected: <signal> (not scored)` for a signal that has a
+  weight or is blocking;
+- the `ScanProfile` column of the inventory says `Light` for the site collection, and `Full` for the
+  others. The detail of a light site collection in the HTML report has a "Scan profile" row, the
+  summary box says how many site collections were read with the light profile, the content that they
+  hold and its share of the inventory, and the manifest has `Summary.LightScanSiteCount`;
+- the assessment is not `Partial` because of it: the operator chose it;
+- before the scan, the log says how many site collections reach the size and which share of the
+  content they hold, so that the threshold can be moved before the long part of the scan starts, and
+  warns for a skipped signal that has a weight in `Scoring.Weights` or is in
+  `Scoring.BlockingSignals` (it adds nothing to the score of those site collections and cannot block
+  them). The line of each light site collection says `light scan`.
+
+A site collection whose size is not known (the inventory could not read it) is read in full: it is
+never read with less than the settings ask because its size is missing.
+
+The section is optional, and without it, or empty, every site collection is read in full, as in the
+earlier versions. A section that has a setting must be complete, and it is checked when the settings
+file is loaded, before any site collection is read: `AboveSizeGB` must be a number greater than 0 (the
+string `'500'` is rejected), `Exclude` must name at least one collector that can be skipped (an unknown
+name, and the mandatory `Workflow2010Count` and `InfoPathFormCount`, are rejected), and a setting
+other than these two is rejected, because a misspelled one would otherwise leave the light profile off
+and nobody would know.
+
+The trigger is the size of the site collection, not its number of files: a site collection with many
+small files is not read with the light profile.
 
 ## EventReceivers section
 

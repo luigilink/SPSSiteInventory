@@ -19,6 +19,7 @@ BeforeAll {
     $script:Settings = Get-SPSInventorySetting -Path (Join-Path $repoRoot 'src/config/inventory-settings.example.psd1')
     $script:OnPremSettings = Get-SPSInventorySetting -Path (Join-Path $repoRoot 'src/config/inventory-settings.onprem.example.psd1')
     $script:Usage = Get-Content -Path (Join-Path $repoRoot 'wiki/Usage.md') -Raw
+    $script:Configuration = Get-Content -Path (Join-Path $repoRoot 'wiki/Configuration.md') -Raw
     $script:ClassicSignal = @('UsesCustomFarmFeature', 'SandboxSolutions', 'CustomMasterPage', 'EventReceivers', 'EventReceiverExamples', 'Workflow2010Examples', 'UniquePermissionsCount')
     $script:ModernReadinessSignal = @(
         'AlternateCssUrlCount', 'AlternateCssUrlExamples', 'XsltListViewCount', 'XsltListViewExamples',
@@ -83,6 +84,14 @@ Describe 'The inventory record' {
         foreach ($signal in $name) {
             $script:Record[0] | Should -Contain $signal -Because "$signal is named in LowerBoundSignals, so it must be a field of the record"
         }
+    }
+
+    It 'has a field for the scan profile, in both records, and documents it in the usage page, and the light scan in the configuration page' {
+        $script:Record[0] | Should -Contain 'ScanProfile'
+        $script:Record[1] | Should -Contain 'ScanProfile'
+        $script:Usage | Should -Match '(?m)^\| `ScanProfile` \|'
+        $script:Configuration | Should -Match '(?m)^## LightScan section'
+        $script:Configuration | Should -Match '(?m)^\| `LightScan` \|'
     }
 
     It 'has a field for the signals whose count is a lower bound, in both records, and documents it in the usage page' {

@@ -21,6 +21,10 @@
         without anybody having chosen it. And the optional Collectors section: it must be a hashtable
         and its Exclude list must name collectors that can be skipped (an unknown name is rejected,
         and so are Workflow2010Count and InfoPathFormCount, which are mandatory). And the optional
+        LightScan section: it must be a hashtable, AboveSizeGB must be a number greater than 0 and Exclude
+        must name at least one collector that can be skipped, as Collectors.Exclude does; a section that has
+        only one of the two, and a setting that is not one of them, are rejected, because the light profile
+        would otherwise skip nothing without anybody knowing. And the optional
         EventReceivers section: it must be a hashtable and its IgnoreAssemblies list must name the
         assemblies whose event receivers are not counted (an empty entry, one made only of wildcards
         and one that is not a valid pattern are rejected). And the optional WebReport section: it must
@@ -104,6 +108,22 @@
         }
         try {
             $null = Get-SPSCollectorOption -Settings $settings['Collectors'] -Scoring $collectorScoring
+        }
+        catch {
+            throw "Inventory settings file '$Path': $($_.Exception.Message)"
+        }
+    }
+
+    if ($settings.ContainsKey('LightScan')) {
+        if ($settings['LightScan'] -isnot [System.Collections.IDictionary]) {
+            throw "Inventory settings file '$Path': the 'LightScan' section must be a hashtable."
+        }
+        $lightScanScoring = $null
+        if ($settings['Scoring'] -is [System.Collections.IDictionary]) {
+            $lightScanScoring = $settings['Scoring']
+        }
+        try {
+            $null = Get-SPSLightScanOption -Settings $settings['LightScan'] -Scoring $lightScanScoring
         }
         catch {
             throw "Inventory settings file '$Path': $($_.Exception.Message)"

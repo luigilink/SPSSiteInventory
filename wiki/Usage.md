@@ -113,12 +113,24 @@ report pack, plus a dedicated farm-solution report, to the output folder:
 
 ### Signals that were not collected
 
-A signal that the operator skipped (`Collectors.Exclude`) is not at 0: nobody looked. Its count and its
+A signal that the operator skipped (`Collectors.Exclude`, or `LightScan.Exclude` for a large site collection)
+is not at 0: nobody looked. Its count and its
 examples are empty in the CSV and JSON files, `NotCollectedSignals` names it (in the inventory and in the
 topic files that carry `LowerBoundSignals`), the HTML report shows "Not collected" for it in the detail of the
 site collection and says in its summary box how many site collections did not collect it, and the reasons of
 the score say `not collected: <signal> (not scored)` when it has a weight or is blocking. The assessment is
-not `Partial` because of it. Without `Collectors.Exclude`, `NotCollectedSignals` is empty everywhere.
+not `Partial` because of it. Without `Collectors.Exclude` and `LightScan`, `NotCollectedSignals` is empty everywhere.
+
+### Site collections read with the light profile
+
+When the `LightScan` section of the settings is on (see [Configuration](Configuration#lightscan-section)), a site
+collection whose size reaches `AboveSizeGB` is read without the collectors of `LightScan.Exclude`. `ScanProfile`
+says `Light` for it and `Full` for the others, and the signals that were skipped are not collected (see above):
+they are empty, and `NotCollectedSignals` names them. The HTML report says in its summary box how many site
+collections were read this way, the content that they hold and its share of the inventory, and has a "Scan
+profile" row in the detail of each of them. The manifest has `Summary.LightScanSiteCount` (0 when there are
+none), and the log gives the same count before the scan starts. Without the section, `ScanProfile` is `Full` for
+every site collection that was read.
 
 ### Site collections left out of the inventory
 
@@ -204,6 +216,7 @@ CSV/JSON rows describe site collections and any web-application enumeration fail
 | `CustomizationInventoryComplete` | False means one or more customization signals may be missing |
 | `LowerBoundSignals` | The signals, as column names separated by `; `, whose count is a lower bound because a scan reached the cap of its `LargeContentThresholds` setting (`CheckedOutFileCount`, `FileVersionCount`, `PublishingPageLayoutCount`, `ScriptWebPartCount`, `HtmlFileCount`, `LargeExcelFileCount`, `AudienceTargetedListCount`, `AudienceTargetedItemCount` and `SiteNotebookCount`), or empty. The site collection is not `Partial` because of it and keeps its category and its wave, a warning says where the scan stopped, and the HTML report shows these counts as "at least". A scan that cannot read still makes the site collection `Partial` |
 | `NotCollectedSignals` | The signals, as column names separated by `; `, that were not collected because the operator skipped their collector (`Collectors.Exclude`, see [Configuration](Configuration#collectors-section)), or empty. The count and the examples of such a signal are empty, not 0 (see [Signals that were not collected](#signals-that-were-not-collected)). |
+| `ScanProfile` | `Full` or `Light`: `Light` when the site collection was read without the collectors of `LightScan.Exclude` because its size reached `LightScan.AboveSizeGB` (see [Configuration](Configuration#lightscan-section) and [Site collections read with the light profile](#site-collections-read-with-the-light-profile)), `Full` for the other site collections, and empty for a row that was not read as a site collection (a web application that could not be enumerated, a site collection that could not be opened). The signals that the light profile skipped are named in `NotCollectedSignals` |
 | `Workflow2010Count` | Active SharePoint 2010 workflow associations (legacy engine, retired in SPO); historical "previous version" associations are excluded when detectable |
 | `Workflow2013Count` | SharePoint 2013 workflow subscriptions (Workflow Manager) |
 | `Workflow2010RunningInstanceCount` | Active SharePoint 2010 workflow runtime instances where counters are exposed, with those of the previous versions of a workflow, which can still run |

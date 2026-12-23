@@ -139,6 +139,26 @@ try {
         }
     }
 
+    $lightScanSettings = if ($settings.ContainsKey('LightScan')) {
+        $settings.LightScan
+    }
+    else {
+        @{}
+    }
+    $lightScanOption = & $commonModule {
+        param ($LightScanSettings, $Scoring)
+        Get-SPSLightScanOption -Settings $LightScanSettings -Scoring $Scoring
+    } $lightScanSettings $settings.Scoring
+    if ($lightScanOption.Enabled) {
+        # The threshold is written as it is set: a small one, such as 0.0005, must not be rounded to 0.
+        $lightScanSize = $lightScanOption.AboveSizeGB.ToString('G', [System.Globalization.CultureInfo]::InvariantCulture)
+        Add-SPSInventoryEvent -Message ("Light profile (LightScan): the site collections of at least {0} GB are read without these collectors: {1}. These signals are not collected there: the reports show them as not collected, which is not the same as 0." -f $lightScanSize, ($lightScanOption.Exclude -join ', ')) -Level Information
+        # A signal that Collectors.Exclude skips everywhere has been said already.
+        foreach ($skippedSignal in @($lightScanOption.ScoredNotCollected | Where-Object { $collectorOption.NotCollected -notcontains $_ })) {
+            Add-SPSInventoryEvent -Message ("{0} is skipped by LightScan.Exclude, but it has a weight in Scoring.Weights or is in Scoring.BlockingSignals. It is not collected in the site collections of at least {1} GB, so it adds nothing to the score of those site collections and cannot block them." -f $skippedSignal, $lightScanSize) -Level Warning
+        }
+    }
+
     $eventReceiverSettings = if ($settings.ContainsKey('EventReceivers')) {
         $settings.EventReceivers
     }
@@ -323,6 +343,14 @@ try {
     }
 
     Add-SPSInventoryEvent -Message ("Discovered {0} site collection(s); collecting customization signals." -f @($inventory).Count) -Level Information
+    if ($lightScanOption.Enabled) {
+        # The sizes are known before any site collection is read, so the operator sees what the threshold does before the long part of the scan.
+        $lightScanSummary = & $commonModule {
+            param ($Inventory, $Option)
+            Get-SPSLightScanSummary -Inventory $Inventory -Option $Option
+        } @($inventory) $lightScanOption
+        Add-SPSInventoryEvent -Message ("Light profile: {0} of {1} site collection(s) reach the size of LightScan.AboveSizeGB and are read without its collectors. They hold {2} GB of the {3} GB of the inventory ({4}%)." -f $lightScanSummary.LightSiteCount, $lightScanSummary.SiteCount, $lightScanSummary.LightGB.ToString('0.##', [System.Globalization.CultureInfo]::InvariantCulture), $lightScanSummary.TotalGB.ToString('0.##', [System.Globalization.CultureInfo]::InvariantCulture), $lightScanSummary.LightSharePercent.ToString('0.#', [System.Globalization.CultureInfo]::InvariantCulture)) -Level Information
+    }
     $largeContentThresholds = if ($settings.ContainsKey('LargeContentThresholds')) {
         $settings.LargeContentThresholds
     }
@@ -347,14 +375,14 @@ try {
         Get-SPSCustomFeatureCatalog -SolutionMap $SolutionMap -SolutionPackages $SolutionPackage
     } @($solutionMap) $solutionPackages
     $assessment = & $commonModule {
-        param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $Scoring, $LargeContentThresholds, $PermissionLevels, $SharePointAlertSettings, $TargetMode, $SolutionPackage, $ExcludedCollector, $IgnoredEventReceiverAssembly, $CustomFeatureCatalog)
+        param ($Inventory, $CustomFeatureId, $FullTrustFeatureId, $Scoring, $LargeContentThresholds, $PermissionLevels, $SharePointAlertSettings, $TargetMode, $SolutionPackage, $ExcludedCollector, $IgnoredEventReceiverAssembly, $CustomFeatureCatalog, $LightScan)
         # With inspected packages, each custom event receiver is matched to the solution that ships its assembly; without, the rows say that it was not checked.
         $solutionAssemblyIndex = $null
         if (@($SolutionPackage).Count -gt 0) {
             $solutionAssemblyIndex = Get-SPSSolutionAssemblyIndex -SolutionPackages $SolutionPackage
         }
-        Invoke-SPSiteAssessment -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -Scoring $Scoring -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings         -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -SolutionAssemblyIndex $solutionAssemblyIndex -TargetMode $TargetMode -CustomFeatureCatalog $CustomFeatureCatalog
-    } $inventory $customFeatureId $fullTrustFeatureId $settings.Scoring $largeContentThresholds $permissionLevels $sharePointAlertSettings $targetMode $solutionPackages $collectorOption.Exclude $eventReceiverOption.IgnoreAssemblies $customFeatureCatalog
+        Invoke-SPSiteAssessment -Inventory $Inventory -CustomFeatureId $CustomFeatureId -FullTrustFeatureId $FullTrustFeatureId -Scoring $Scoring -LargeContentThresholds $LargeContentThresholds -PermissionLevels $PermissionLevels -SharePointAlertSettings $SharePointAlertSettings         -ExcludedCollector $ExcludedCollector -IgnoredEventReceiverAssembly $IgnoredEventReceiverAssembly -SolutionAssemblyIndex $solutionAssemblyIndex -TargetMode $TargetMode -CustomFeatureCatalog $CustomFeatureCatalog -LightScan $LightScan
+    } $inventory $customFeatureId $fullTrustFeatureId $settings.Scoring $largeContentThresholds $permissionLevels $sharePointAlertSettings $targetMode $solutionPackages $collectorOption.Exclude $eventReceiverOption.IgnoreAssemblies $customFeatureCatalog $lightScanSettings
     & $endPhase 'Collecting the customization signals' ('{0} site collection(s)' -f @($assessment.SiteDuration).Count)
     $scored = @($assessment.Inventory)
     $contentTypes = @($assessment.ContentTypes)

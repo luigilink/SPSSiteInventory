@@ -17,7 +17,8 @@
         Each signal has a Label, a Value (a number, Yes, or a short text) and a Detail (the
         examples or the reason that go with it, or an empty string). The signals come in a fixed
         order: template and lock first, then code and customization, identity, workflows,
-        content, volume and finally the completeness of the inventory.
+        content, volume, how the site collection was read (the scan profile, when it is the light one)
+        and finally the completeness of the inventory.
 
         Signals that belong to a whole web application (the policies and the authentication
         modes) are not listed: the web application sections of the report show them once.
@@ -222,6 +223,11 @@
     & $count 'AudienceTargetedItemCount' 'Audience-targeted items' 'AudienceTargetedExamples'
     & $count 'SiteNotebookCount' 'Site notebooks' 'SiteNotebookExamples'
     & $count 'CustomizedProfilePageCount' 'Customized profile page' 'CustomizedProfilePageExamples'
+
+    # How the site collection was read: a light read leaves the signals of its skipped collectors as "Not collected".
+    if ([string]$Record.ScanProfile -eq 'Light') {
+        & $add 'Scan profile' 'Light' 'Read without the collectors of LightScan.Exclude because of its size: the signals of those collectors are shown as Not collected'
+    }
 
     # Completeness of the inventory: a figure above can be a lower bound when one of these is False. The counts
     # that only reached the cap of their scan are marked "at least" and leave the inventory complete.

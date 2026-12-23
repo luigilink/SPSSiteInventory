@@ -137,6 +137,29 @@
     # }
 
     # -------------------------------------------------------------------------------
+    # LightScan (optional)
+    #
+    # On a very large farm a few site collections hold most of the content, and the collectors that read
+    # the files of every library take most of the time there. Collectors.Exclude skips a collector for
+    # every site collection; LightScan skips some of them only for the site collections that reach
+    # AboveSizeGB (the size that the inventory gives, in GB), and reads the others in full. The names are
+    # those of Collectors.Exclude and are validated. AboveSizeGB is a number greater than 0, Exclude names
+    # at least one collector, and a section that has a setting must have both.
+    #
+    # A light site collection does not collect the signals of those collectors: they are NOT collected,
+    # which is not the same as 0 (NotCollectedSignals names them and the HTML report says "Not collected"),
+    # ScanProfile says Light for it, and its assessment is not partial. The log says before the scan how
+    # many site collections reach the size, so that the threshold can be moved, and warns for a skipped
+    # signal that has a weight in Scoring.Weights or is in Scoring.BlockingSignals. A site collection whose
+    # size is not known is read in full. Leave the section out (the default) to read every site collection
+    # in full, as in the earlier versions.
+    # -------------------------------------------------------------------------------
+    # LightScan = @{
+    #     AboveSizeGB = 500
+    #     Exclude = @('FileVersionCount', 'CheckedOutFileCount', 'LargeExcelFileCount')
+    # }
+
+    # -------------------------------------------------------------------------------
     # EventReceivers (optional)
     #
     # The EventReceivers signal counts the event receivers that are registered from a custom

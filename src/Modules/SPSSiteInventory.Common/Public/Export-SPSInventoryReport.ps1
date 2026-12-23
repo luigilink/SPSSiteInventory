@@ -39,6 +39,9 @@
         activates, for each scope, with the number of webs for a feature of Web scope) add
         `*-custom-farm-features-*`, as CSV and JSON too, and a Custom farm features section to the HTML report.
 
+        The manifest counts the site collections that were read with the light profile (ScanProfile Light, see the
+        LightScan section of the settings) in Summary.LightScanSiteCount, which is 0 when there are none.
+
         Web rows (one for each web of each site collection, from Invoke-SPSWebReport) add `*-webs-*`, as CSV
         and JSON, and nothing to the HTML report, which stays light.
 
@@ -874,6 +877,7 @@
             SolutionPackageCount = if ($solutionPackageRecords.Count -gt 0) { $solutionPackageRecords.Count } else { $null }
             SolutionPackageIssueCount = if ($solutionPackageRecords.Count -gt 0) { @($solutionPackageRecords | Where-Object { [string]$_.Status -ne 'Inspected' }).Count } else { $null }
             WebCount = if ($PSBoundParameters.ContainsKey('Webs')) { @($Webs).Count } else { $null }
+            LightScanSiteCount = @($siteRecords | Where-Object { [string]$_.ScanProfile -eq 'Light' }).Count
         }
         Timing = $Timing
         Files = [PSCustomObject]@{
