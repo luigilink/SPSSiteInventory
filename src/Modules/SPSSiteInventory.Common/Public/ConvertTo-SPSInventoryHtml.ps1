@@ -885,12 +885,15 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
         [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) reached the cap of a scan, so some counts are lower bounds there (shown as &quot;at least&quot; in the detail of the site collection): {1}. A cap alone does not make a site collection partial or change its category and wave; raise the caps of LargeContentThresholds to read more.</div>' -f $lowerBoundSiteCount, (ConvertTo-SPSHtmlText -Value $lowerBoundText)))
     }
     # A collector that the operator skipped (Collectors.Exclude) leaves a signal that was not collected: it is not a 0.
-    # So does a Workflow Manager that cannot be read, but its remedy is not a setting: each has its own box.
+    # So does a Workflow Manager that cannot be read, but its remedy is not a setting: each has its own box. A site
+    # collection that read the workflows but not their running instances (the instance API is not available) has a box
+    # of its own too, because the connection to Workflow Manager is not its remedy.
     $workflowManagerSignal = @(Get-SPSWorkflowManagerSignalName)
     $notCollectedSiteCount = 0
     $notCollectedTotal = @{}
     $workflowManagerSiteCount = 0
     $workflowManagerTotal = @{}
+    $workflowInstanceSiteCount = 0
     foreach ($notCollectedSite in $siteRecords) {
         $notCollectedName = @(Get-SPSNotCollectedSignalName -Value $notCollectedSite.NotCollectedSignals)
         $skippedName = @($notCollectedName | Where-Object { $workflowManagerSignal -notcontains $_ })
@@ -901,11 +904,14 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
                 $notCollectedTotal[$name] = 1 + [int]$notCollectedTotal[$name]
             }
         }
-        if ($unreadName.Count -gt 0) {
+        if ($unreadName -contains 'Workflow2013Count') {
             $workflowManagerSiteCount++
             foreach ($name in $unreadName) {
                 $workflowManagerTotal[$name] = 1 + [int]$workflowManagerTotal[$name]
             }
+        }
+        elseif ($unreadName.Count -gt 0) {
+            $workflowInstanceSiteCount++
         }
     }
     if ($notCollectedSiteCount -gt 0) {
@@ -922,7 +928,10 @@ dl.signals dd { margin: 0; overflow-wrap: anywhere; }
                 Sort-Object -Property @{ Expression = { $workflowManagerTotal[$_] }; Descending = $true }, @{ Expression = { $_ } } |
                 ForEach-Object { '{0} ({1})' -f $_, $workflowManagerTotal[$_] }
         ) -join ', '
-        [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) could not read Workflow Manager, so their SharePoint 2013 workflows are not counted (shown as &quot;Not collected&quot; in the detail of the site collection and empty in the CSV and JSON files): {1}. Workflow Manager is not connected to their web application, or it cannot be reached, or it refuses the read (a site collection locked read-only does, and its warning says so). A 0 would not mean that there is none: nobody could look, so the site collections that have these signals are not counted in the risk indicators and the score does not include them. Connect the web application to Workflow Manager, or repair the connection, and run the inventory again to count them.</div>' -f $workflowManagerSiteCount, (ConvertTo-SPSHtmlText -Value $workflowManagerText)))
+        [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) could not read Workflow Manager, so their SharePoint 2013 workflows are not counted (shown as &quot;Not collected&quot; in the detail of the site collection and empty in the CSV and JSON files): {1}. Workflow Manager is not connected to their web application, or it cannot be checked or reached, or it refuses the read (a site collection locked read-only does, and its warning says so). A 0 would not mean that there is none: nobody could look, so the site collections that have these signals are not counted in the risk indicators and the score does not include them. Connect the web application to Workflow Manager, or repair the connection, and run the inventory again to count them.</div>' -f $workflowManagerSiteCount, (ConvertTo-SPSHtmlText -Value $workflowManagerText)))
+    }
+    if ($workflowInstanceSiteCount -gt 0) {
+        [void]$sb.AppendLine(('<div class="summary-total"><strong>{0}</strong> site collection(s) read their SharePoint 2013 workflows, but could not count their running instances, because the instance API of Workflow Manager is not available there (shown as &quot;Not collected&quot; in the detail of the site collection and empty in the CSV and JSON files): Workflow2013RunningInstanceCount ({0}). A 0 would not mean that none is running: nobody could look, so the site collections are left out of the share of the risk indicator of the running instances and the score does not include the signal. The count of their workflows is not affected. The connection to Workflow Manager works, so it is not the remedy, and no setting of the inventory is: check the Workflow Manager client and its instance API on the SharePoint servers, and run the inventory again to count them.</div>' -f $workflowInstanceSiteCount))
     }
     # A site collection that reached the size of the light profile (LightScan in the settings) was read without some collectors.
     $lightScanSiteCount = 0

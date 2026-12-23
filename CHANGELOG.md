@@ -101,8 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `*-workflows-*` file, which holds them, gets that column), the HTML report shows "Not collected" in the detail of
   the site collection, leaves the site collections out of the share of the risk indicator of the running instances,
   and says in a box of its summary how many site collections could not read Workflow Manager and what to do (connect
-  the web application to it, or repair the connection), the reasons of the score say `not collected: <signal> (not
-  scored)` when the signal has a weight, and the manifest has the new `Summary.WorkflowManagerUnreadSiteCount`. The log
+  the web application to it, or repair the connection), and in another box how many only lack the running instances
+  because their API is not available there, which the connection does not change. The reasons of the score say `not
+  collected: <signal> (not scored)` when the signal has a weight, and the manifest has the new
+  `Summary.WorkflowManagerUnreadSiteCount`, for the site collections that could not read Workflow Manager. The log
   warns once for each web application whose Workflow Manager is not connected, with the first site collection where it
   was seen. A Workflow Manager that is not connected (`IsConnected` is false) does not make the assessment `Partial`, so
   that the category, the wave and the score of the site collections of a farm that has none do not change. One that

@@ -143,15 +143,18 @@ was found.
   it is connected, so it is not taken for a farm that has none. The counts of the webs that were read before are not
   kept, because a partial sum given as a count would be a lower bound that nobody says is one. Once a web cannot be
   read, the other webs of the site collection are not asked, because the answer would be the same.
-- `Workflow2013RunningInstanceCount` alone is not collected when the instance API is not available, and
-  `Workflow2013Count` is kept.
+- `Workflow2013RunningInstanceCount` alone is not collected when the instance API is not available (Workflow Manager is
+  connected and its subscriptions are read), and `Workflow2013Count` is kept. The assessment is not `Partial` because
+  of it.
 
 The log warns once for each web application whose Workflow Manager is not connected, and names the first site
 collection where it was seen; a read that failed on a site collection has its own warning. The HTML report says in
 its summary box how many site collections could not read it, whatever the reason, and what to do: connect the web
-application to Workflow Manager, or repair the connection, and run the inventory again. The manifest has
-`Summary.WorkflowManagerUnreadSiteCount` (0 when there are none). These signals are not in `Collectors.Exclude`:
-the operator does not skip them, and what they need is the connection, not a setting.
+application to Workflow Manager, or repair the connection, and run the inventory again. A site collection that read
+the workflows but not their running instances has a box of its own, because the connection is not its remedy: its
+instance API is not available. The manifest has `Summary.WorkflowManagerUnreadSiteCount` (0 when there are none),
+which counts the first and not the second. These signals are not in `Collectors.Exclude`: the operator does not skip
+them, and what they need is the connection, or the instance API, not a setting.
 
 ### Site collections read with the light profile
 
