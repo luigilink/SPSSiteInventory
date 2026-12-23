@@ -134,14 +134,15 @@ collected there, as for a skipped collector (see above): they are empty in the C
 say `not collected: <signal> (not scored)` when they have a weight. A 0 in these columns always means that none
 was found.
 
-- A Workflow Manager that is **not connected** is a setting of the farm, not an error: the assessment is not
-  `Partial` because of it, so that the category and the wave of the site collections of a farm that has none do
-  not change, and neither does the score.
-- A read that **fails** on a connected Workflow Manager (it cannot be reached, access is denied, or the site
-  collection refuses the call, as one that is locked read-only does) makes the site collection `Partial`, with a
-  warning that gives the reason. The counts of the webs that were read before are not kept, because a partial sum
-  given as a count would be a lower bound that nobody says is one. Once a web cannot be read, the other webs of
-  the site collection are not asked, because the answer would be the same.
+- A Workflow Manager that is **not connected** (SharePoint says so: `IsConnected` is false) is a setting of the farm,
+  not an error: the assessment is not `Partial` because of it, so that the category and the wave of the site
+  collections of a farm that has none do not change, and neither does the score.
+- A Workflow Manager that **cannot be checked or read** (SharePoint cannot create the manager or tell whether it is
+  connected, it cannot be reached, access is denied, or the site collection refuses the call, as one that is locked
+  read-only does) makes the site collection `Partial`, with a warning that gives the reason: nobody knows then whether
+  it is connected, so it is not taken for a farm that has none. The counts of the webs that were read before are not
+  kept, because a partial sum given as a count would be a lower bound that nobody says is one. Once a web cannot be
+  read, the other webs of the site collection are not asked, because the answer would be the same.
 - `Workflow2013RunningInstanceCount` alone is not collected when the instance API is not available, and
   `Workflow2013Count` is kept.
 

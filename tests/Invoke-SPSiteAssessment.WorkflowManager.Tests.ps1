@@ -63,7 +63,7 @@ Describe 'Invoke-SPSiteAssessment and a Workflow Manager that cannot be read' {
 
             Should -Invoke Add-SPSInventoryEvent -Times 1 -Exactly -ParameterFilter {
                 $Level -eq 'Warning' -and
-                $Message -match 'Workflow Manager is not connected, or not available, for the web application' -and
+                $Message -match 'Workflow Manager is not connected to the web application' -and
                 $Message -match 'SharePoint 2013 workflows are not counted' -and
                 $Message -match 'Workflow2013Count and Workflow2013RunningInstanceCount are not collected there' -and
                 $Message -match 'which is not the same as 0' -and

@@ -70,12 +70,14 @@
           connected to the web application, or cannot be read, nobody can count them: the signal
           is not collected, which is not the same as 0 (it is $null, and NotCollectedSignals names
           it), so that a 0 always means that none was found. A farm that has no Workflow Manager
-          does not make the collection partial for that. A read that fails on a connected
-          Workflow Manager (it cannot be reached, access is denied, or the site collection
-          refuses the call, as one that is locked read-only does) does: a warning gives the
-          reason. Once a web cannot be read the other webs of the site collection are not asked,
-          because the answer would be the same. WorkflowManagerNotConnected is true when it is
-          not connected: it is not a column, and the assessment reads it to say so in the log.
+          (IsConnected is false) does not make the collection partial for that. A Workflow Manager
+          that cannot be checked (the manager cannot be created, or IsConnected cannot be read) or
+          read (it cannot be reached, access is denied, or the site collection refuses the call, as
+          one that is locked read-only does) does: a warning gives the reason, because nobody knows
+          then whether it is connected. Once a web cannot be read the other webs of the site
+          collection are not asked, because the answer would be the same. WorkflowManagerNotConnected
+          is true when it is not connected (IsConnected is false): it is not a column, and the
+          assessment reads it to say so in the log.
         - Workflow2013RunningInstanceCount counts active Workflow Manager instances where
           the instance API is available, and is not collected where it is not.
 
@@ -1878,8 +1880,10 @@
 
                 # SharePoint 2013 platform: Workflow Manager subscriptions. A Workflow Manager that is not connected,
                 # or that cannot be read, gives no count: the signals are not collected, so that a 0 always means that
-                # none was found. The connection is a setting of the web application, so once a web cannot be read the
-                # other webs of the site collection are not asked.
+                # none was found. Only a Workflow Manager that is not connected (IsConnected is false) is a setting of
+                # the farm: one that cannot be checked or read raises, and is a warning and a partial assessment. The
+                # connection is a setting of the web application, so once a web cannot be read the other webs of the
+                # site collection are not asked.
                 if (-not $workflowManagerUnread) {
                     try {
                         $workflowSubscriptionCount = Get-SPSWorkflowSubscriptionCount -Web $web

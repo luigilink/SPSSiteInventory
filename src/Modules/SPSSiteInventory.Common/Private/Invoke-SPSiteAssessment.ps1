@@ -171,7 +171,7 @@
                     }
                     if ([System.String]::IsNullOrEmpty($workflowManagerWebApplication)) { $workflowManagerWebApplication = '(unknown)' }
                     if ($workflowManagerNoticeGiven.Add($workflowManagerWebApplication)) {
-                        $null = Add-SPSInventoryEvent -Message ("Workflow Manager is not connected, or not available, for the web application '{0}' (first seen on {1}). The SharePoint 2013 workflows are not counted in its site collections: Workflow2013Count and Workflow2013RunningInstanceCount are not collected there, and the reports show them as not collected, which is not the same as 0. Connect the web application to Workflow Manager to count them." -f $workflowManagerWebApplication, $item.Url) -Level Warning
+                        $null = Add-SPSInventoryEvent -Message ("Workflow Manager is not connected to the web application '{0}' (first seen on {1}). The SharePoint 2013 workflows are not counted in its site collections: Workflow2013Count and Workflow2013RunningInstanceCount are not collected there, and the reports show them as not collected, which is not the same as 0. Connect the web application to Workflow Manager to count them." -f $workflowManagerWebApplication, $item.Url) -Level Warning
                     }
                 }
                 $signals['SizeGB'] = $item.SizeGB

@@ -104,12 +104,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the web application to it, or repair the connection), the reasons of the score say `not collected: <signal> (not
   scored)` when the signal has a weight, and the manifest has the new `Summary.WorkflowManagerUnreadSiteCount`. The log
   warns once for each web application whose Workflow Manager is not connected, with the first site collection where it
-  was seen. A Workflow Manager that is not connected does not make the assessment `Partial`, so that the category, the
-  wave and the score of the site collections of a farm that has none do not change. A read that fails on a connected
-  Workflow Manager still makes it `Partial`, with a warning, and the site collection no longer gets the partial sum of
-  the webs that were read as a count. Once a web cannot be read, the other webs of the site collection are not asked. A
-  farm that has no Workflow Manager shows empty cells where it showed 0: read the columns by name, and take an empty
-  value for not collected. A 0 in these columns now always means that none was found. (#134)
+  was seen. A Workflow Manager that is not connected (`IsConnected` is false) does not make the assessment `Partial`, so
+  that the category, the wave and the score of the site collections of a farm that has none do not change. One that
+  cannot be checked or read (the manager cannot be created, `IsConnected` cannot be read, or the read fails) still makes
+  it `Partial`, with a warning that gives the reason, because nobody knows then whether it is connected, and the site
+  collection no longer gets the partial sum of the webs that were read as a count. Once a web cannot be read, the other
+  webs of the site collection are not asked. A farm that has no Workflow Manager shows empty cells where it showed 0:
+  read the columns by name, and take an empty value for not collected. A 0 in these columns now always means that none
+  was found. (#134)
 
 ## [2.3.1] - 2026-11-23
 

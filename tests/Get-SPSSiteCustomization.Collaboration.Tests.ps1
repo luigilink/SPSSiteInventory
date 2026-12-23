@@ -4,6 +4,8 @@
 BeforeAll {
     $repoRoot = Split-Path -Path $PSScriptRoot -Parent
     Import-Module -Name (Join-Path $repoRoot 'src/Modules/SPSSiteInventory.Common/SPSSiteInventory.Common.psd1') -Force
+    # There is no Workflow Manager here: it is taken as not connected, as it is where SharePoint is not installed.
+    Mock Get-SPSWorkflowSubscriptionCount -ModuleName SPSSiteInventory.Common { $null }
 
     # A column whose ID cannot be read. It is a real .NET type: PowerShell turns an exception of a getter into $null.
     if (-not ('SPSTestCollabFailingIdField' -as [type])) {
